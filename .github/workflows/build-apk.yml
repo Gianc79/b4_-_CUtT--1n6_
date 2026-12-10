@@ -42,7 +42,7 @@ jobs:
           npm install -D @capacitor/assets
           npm run build
 
-      - name: Genera progetto Android, icona, splash screen e schermo intero
+      - name: Genera progetto Android, icona, splash screen leggero e schermo intero
         run: |
           npx cap init "TaglioBarre" "com.tagliobarre.app" --web-dir dist || true
           cat << 'EOF' > capacitor.config.json
@@ -64,16 +64,30 @@ jobs:
           npx cap add android || true
           sed -i 's/android:windowSoftInputMode="[^"]*"/android:windowSoftInputMode="adjustNothing"/' android/app/src/main/AndroidManifest.xml
 
-          # Pesca l'icona 512x512 dalla cartella public e genera sia l'icona app sia lo splash screen
+          # Genera SOLO le icone app (senza splash.png pesanti)
           mkdir -p assets
           ICON_SRC=$(find public -maxdepth 2 -type f \( -iname "*512*.png" -o -iname "*icon*.png" \) | sort -r | head -n 1)
           echo "Icona trovata: $ICON_SRC"
           if [ -n "$ICON_SRC" ]; then
             cp "$ICON_SRC" assets/icon.png
             cp "$ICON_SRC" assets/icon-foreground.png
-            cp "$ICON_SRC" assets/splash.png
-            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff' --splashBackgroundColor '#ffffff'
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff'
           fi
+
+          # Crea uno Splash Screen XML da 1 KB usando l'icona app già generata
+          find android/app/src/main/res -name "splash.png" -delete
+          mkdir -p android/app/src/main/res/drawable
+          cat << 'EOF' > android/app/src/main/res/drawable/splash.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:drawable="@android:color/white" />
+              <item
+                  android:width="144dp"
+                  android:height="144dp"
+                  android:drawable="@mipmap/ic_launcher"
+                  android:gravity="center" />
+          </layer-list>
+          EOF
 
           # Blocca a livello nativo Android la barra superiore e inferiore
           MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
