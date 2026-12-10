@@ -9,6 +9,9 @@
     "Keyboard": {
       "resize": "none",
       "resizeOnFullScreen": false
+    },
+    "StatusBar": {
+      "overlaysWebView": true
     }
   }
 }

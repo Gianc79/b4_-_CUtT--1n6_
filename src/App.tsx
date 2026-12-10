@@ -24,6 +24,9 @@ import { HelpView } from './components/HelpView';
 import { SortDialog } from './components/SortDialog';
 import { Toast } from './components/Toast';
 import { ScrollToTop } from './components/ScrollToTop';
+import { Capacitor, PluginListenerHandle } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { StatusBar } from '@capacitor/status-bar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
@@ -84,6 +87,78 @@ export const App: React.FC = () => {
   useEffect(() => {
     saveState(state);
   }, [state]);
+
+  // Modalità schermo intero immersiva su piattaforma nativa Capacitor (Android)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let isDisposed = false;
+    let appStateHandle: PluginListenerHandle | null = null;
+
+    const enableImmersiveFullscreen = async () => {
+      if (Capacitor.isPluginAvailable('StatusBar')) {
+        try {
+          await StatusBar.setOverlaysWebView({ overlay: true });
+        } catch {
+          // Ignora se non supportato
+        }
+        try {
+          await StatusBar.hide();
+        } catch {
+          // Ignora se non supportato
+        }
+      }
+
+      try {
+        const androidFullScreen = (window as any).AndroidFullScreen;
+        if (typeof androidFullScreen?.immersiveMode === 'function') {
+          androidFullScreen.immersiveMode();
+        } else if (
+          !document.fullscreenElement &&
+          typeof document.documentElement.requestFullscreen === 'function'
+        ) {
+          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        }
+      } catch {
+        // Su alcuni WebView requestFullscreen richiede un gesto utente
+      }
+    };
+
+    const handleFirstUserGesture = () => {
+      void enableImmersiveFullscreen();
+    };
+
+    void enableImmersiveFullscreen();
+    window.addEventListener('pointerdown', handleFirstUserGesture, { once: true, passive: true });
+
+    const setupResumeListener = async () => {
+      if (!Capacitor.isPluginAvailable('App')) return;
+      try {
+        const handle = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            void enableImmersiveFullscreen();
+          }
+        });
+        if (isDisposed) {
+          void handle.remove();
+        } else {
+          appStateHandle = handle;
+        }
+      } catch {
+        // Ignora errori listener
+      }
+    };
+
+    void setupResumeListener();
+
+    return () => {
+      isDisposed = true;
+      window.removeEventListener('pointerdown', handleFirstUserGesture);
+      if (appStateHandle) {
+        void appStateHandle.remove();
+      }
+    };
+  }, []);
 
   // Listener orientamento smartphone
   useEffect(() => {
@@ -557,13 +632,22 @@ export const App: React.FC = () => {
     setPendingXlsImport(null);
   };
 
-  const handleConfirmExit = () => {
+  const handleExitApp = async () => {
     saveState(state);
-    window.close();
+    setShowExitModal(false);
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await CapacitorApp.exitApp();
+        return;
+      } catch {
+        // Fallback browser/legacy
+      }
+    }
     if (typeof (navigator as any).app?.exitApp === 'function') {
       (navigator as any).app.exitApp();
+      return;
     }
-    setShowExitModal(false);
+    window.close();
   };
 
   return (
@@ -581,7 +665,7 @@ export const App: React.FC = () => {
         onImportJson={handleImportJson}
         onSave={() => saveCurrentFile(state, showToast)}
         onSaveAs={() => saveAsAppFile(state, showToast)}
-        onRequestExit={() => setShowExitModal(true)}
+        onRequestExit={handleExitApp}
       />
 
       <div
@@ -802,7 +886,7 @@ export const App: React.FC = () => {
       <ExitConfirmModal
         isOpen={showExitModal}
         onCancel={() => setShowExitModal(false)}
-        onConfirm={handleConfirmExit}
+        onConfirm={handleExitApp}
       />
 
       <Toast message={toastMessage} onDismiss={dismissToast} />
