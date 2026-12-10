@@ -48,12 +48,14 @@ jobs:
           npx cap add android || true
           sed -i 's/android:windowSoftInputMode="[^"]*"/android:windowSoftInputMode="adjustNothing"/' android/app/src/main/AndroidManifest.xml
 
-          # Pesca l'icona 512x512 dalla cartella public
+          # Pesca l'icona 512x512 dalla cartella public e genera le icone Android
           mkdir -p assets
-          ICON_SRC=$(find public -maxdepth 2 -type f -iname "*512*.png" | head -n 1)
+          ICON_SRC=$(find public -maxdepth 2 -type f \( -iname "*512*.png" -o -iname "*icon*.png" \) | sort -r | head -n 1)
+          echo "Icona trovata: $ICON_SRC"
           if [ -n "$ICON_SRC" ]; then
-            cp "$ICON_SRC" assets/icon-only.png
-            npx capacitor-assets generate --android
+            cp "$ICON_SRC" assets/icon.png
+            cp "$ICON_SRC" assets/icon-foreground.png
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff'
           fi
 
           # Blocca a livello nativo Android la barra superiore e inferiore
