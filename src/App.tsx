@@ -665,7 +665,7 @@ export const App: React.FC = () => {
         onImportJson={handleImportJson}
         onSave={() => saveCurrentFile(state, showToast)}
         onSaveAs={() => saveAsAppFile(state, showToast)}
-        onRequestExit={handleExitApp}
+        onRequestExit={() => setShowExitModal(true)}
       />
 
       <div
