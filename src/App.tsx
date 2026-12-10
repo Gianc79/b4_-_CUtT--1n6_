@@ -26,6 +26,7 @@ import { Toast } from './components/Toast';
 import { ScrollToTop } from './components/ScrollToTop';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
+import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => loadState());
@@ -57,6 +58,8 @@ export const App: React.FC = () => {
   const [showLandscapeBottomNav, setShowLandscapeBottomNav] = useState<boolean>(false);
   const landscapeHideTimerRef = useRef<number | null>(null);
   const lastScrollYRef = useRef<number>(0);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const { keyboardHeight } = useKeyboardScroll(scrollContainerRef);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -111,6 +114,8 @@ export const App: React.FC = () => {
   // Gestione scorrimento e ricomparsa/scomparsa automatica/manuale in Landscape
   useEffect(() => {
     if (!isLandscapeMobile) return;
+    const scrollEl = scrollContainerRef.current;
+    if (!scrollEl) return;
 
     const resetAutoHideTimer = () => {
       if (landscapeHideTimerRef.current) {
@@ -123,8 +128,8 @@ export const App: React.FC = () => {
     };
 
     const handleScroll = () => {
-      const currentScrollY = window.scrollY || document.documentElement.scrollTop;
-      const maxScrollY = document.documentElement.scrollHeight - window.innerHeight;
+      const currentScrollY = scrollEl.scrollTop;
+      const maxScrollY = scrollEl.scrollHeight - scrollEl.clientHeight;
       const scrollDiff = currentScrollY - lastScrollYRef.current;
 
       // Utente scrolla in cima (entro 35px dalla vetta)
@@ -149,9 +154,9 @@ export const App: React.FC = () => {
       lastScrollYRef.current = currentScrollY;
     };
 
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
-      window.removeEventListener('scroll', handleScroll);
+      scrollEl.removeEventListener('scroll', handleScroll);
       if (landscapeHideTimerRef.current) {
         window.clearTimeout(landscapeHideTimerRef.current);
       }
@@ -160,7 +165,9 @@ export const App: React.FC = () => {
 
   const handleTabChange = (tab: TabType) => {
     setActiveTab(tab);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (scrollContainerRef.current) {
+      animateScrollTop(scrollContainerRef.current, 0, 420);
+    }
   };
 
   // Modifica righe Giacenza e Richiesta
@@ -560,7 +567,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="app-layout-wrapper">
+    <div className="app-layout-wrapper h-svh overflow-hidden flex flex-col">
       <TopBar
         className={
           isLandscapeMobile
@@ -577,8 +584,13 @@ export const App: React.FC = () => {
         onRequestExit={() => setShowExitModal(true)}
       />
 
-      <div className="shell app-shell-content">
-        <main>
+      <div
+        ref={scrollContainerRef}
+        className="app-scroll-area overflow-y-auto"
+        style={keyboardHeight > 0 ? { paddingBottom: `${keyboardHeight}px` } : undefined}
+      >
+        <div className="shell app-shell-content">
+          <main>
           {activeTab === 'stock' && (
             <MasterTable
               kind="stockDetail"
@@ -709,10 +721,11 @@ export const App: React.FC = () => {
         <div className="footer-note">
           TAGLIO BARRE C.A. · v. 1.47 · Dati memorizzati localmente nel browser · Progettato per PC e smartphone
         </div>
+        </div>
       </div>
 
       {/* 5) Freccina flottante "torna in alto" (SpesaSuMisura style) */}
-      <ScrollToTop />
+      <ScrollToTop scrollContainerRef={scrollContainerRef} />
 
       {/* 1) Barra inferiore flottante con sfondo blu e icone ingrandite senza badge */}
       <BottomNav

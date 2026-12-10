@@ -96,17 +96,23 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     handleDismissDeletedToast
   );
 
-  // Assistente allo scorrimento stabile: interviene SOLO se la cella è realmente fuori dall'area visibile
+  // Assistente allo scorrimento stabile: su smartphone lascia gestire l'animazione dolce a useKeyboardScroll
   const scrollElementIntoWorkArea = (el: HTMLElement) => {
     if (!el) return;
+    const isCoarsePointer =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches;
+    if (isCoarsePointer || window.innerWidth < 768) {
+      return;
+    }
+
     const rect = el.getBoundingClientRect();
     const vh = window.innerHeight || document.documentElement.clientHeight;
-    // Margine superiore per TopBar (65px) e margine inferiore per tastiera smartphone (35% vh)
     const topSafe = 65;
-    const bottomSafe = vh * 0.38;
+    const bottomSafe = vh * 0.25;
 
     // Se la cella è già comodamente visibile nell'area utile, NON effettuare alcuno scroll
-    if (rect.top >= topSafe && rect.bottom <= (vh - bottomSafe)) {
+    if (rect.top >= topSafe && rect.bottom <= vh - bottomSafe) {
       return;
     }
 

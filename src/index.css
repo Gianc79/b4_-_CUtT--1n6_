@@ -28,17 +28,25 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  height: 100%;
+  overflow: hidden;
 }
 
 body {
   margin: 0;
+  height: 100%;
+  overflow: hidden;
   background: var(--bg);
   color: var(--ink);
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  height: 100%;
+  overflow: hidden;
 }
 
 button, input, select {
@@ -55,24 +63,58 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   outline-offset: 1px;
 }
 
-/* App Wrapper */
+/* Utility layout statico per Capacitor APK / PWA (svh statico, nessun dvh/vh dinamico) */
+.h-svh {
+  height: 100svh;
+}
+
+.overflow-hidden {
+  overflow: hidden;
+}
+
+.flex {
+  display: flex;
+}
+
+.flex-col {
+  flex-direction: column;
+}
+
+.overflow-y-auto {
+  overflow-y: auto;
+}
+
+/* App Wrapper: altezza statica 100svh, così la fascia superiore non si sposta mai */
 .app-layout-wrapper {
-  min-height: 100vh;
+  height: 100svh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding-bottom: 72px; /* space for mobile bottom nav bar */
+  padding-bottom: 0;
+}
+
+/* Area centrale scorrevole con paddingBottom dinamico per la tastiera */
+.app-scroll-area {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: auto;
+  padding-bottom: 78px; /* space for mobile bottom nav bar */
 }
 
 @media (min-width: 1024px) {
-  .app-layout-wrapper {
+  .app-scroll-area {
     padding-bottom: 24px;
   }
 }
 
 /* Header & Topbar */
 .topbar {
-  position: sticky;
-  top: 0;
+  position: relative;
+  flex-shrink: 0;
   z-index: 30;
   background: linear-gradient(135deg, var(--navy), var(--navy2));
   color: #fff;
@@ -3186,7 +3228,8 @@ tr.row-applied td {
 }
 
 /* 4) Nascondi la barra inferiore mentre la tastiera dello smartphone è aperta durante l'editing celle */
-body.keyboard-input-open .bottom-nav {
+body.keyboard-input-open .bottom-nav,
+body.keyboard-input-open .floating-bottom-nav {
   transform: translateY(180%) !important;
   opacity: 0 !important;
   pointer-events: none !important;
@@ -3466,6 +3509,10 @@ body.keyboard-input-open .bottom-nav {
   }
 
   /* Massimo spazio verticale per le tabelle su smartphone orizzontale */
+  .app-scroll-area {
+    padding-bottom: 20px;
+  }
+
   .app-shell-content {
     padding-top: 10px !important;
     padding-bottom: 20px !important;
@@ -3474,19 +3521,13 @@ body.keyboard-input-open .bottom-nav {
 
 /* v. 1.35 - Modalità Immissione Tastiera Mobile & Scroll Margin */
 .cell-input {
-  scroll-margin-top: 130px;
-  scroll-margin-bottom: 240px;
+  scroll-margin-top: 16px;
+  scroll-margin-bottom: 24px;
 }
 
+/* Spaziatore statico disattivato: la gestione spazio tastiera usa paddingBottom dinamico su .app-scroll-area */
 .table-keyboard-bottom-spacer {
-  height: 240px;
-  pointer-events: none;
-}
-
-@media (min-width: 768px) {
-  .table-keyboard-bottom-spacer {
-    display: none;
-  }
+  display: none;
 }
 
 /* v. 1.35 - Adattamento larghezze colonne e numeri totali tabelle */
@@ -3806,6 +3847,17 @@ body.keyboard-input-open .bottom-nav {
   #page-demand,
   #page-help {
     display: none !important;
+  }
+
+  html,
+  body,
+  #root,
+  .app-layout-wrapper,
+  .app-scroll-area {
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
+    padding-bottom: 0 !important;
   }
 
   .shell,
