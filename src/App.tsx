@@ -29,6 +29,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
+import { OfficePlayOptimizeIcon } from './components/OfficeIcons';
 import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
@@ -734,7 +735,8 @@ export const App: React.FC = () => {
                   className="btn primary split-optimize-cta"
                   onClick={handleOptimize}
                 >
-                  ▶ Esegui ottimizzazione
+                  <OfficePlayOptimizeIcon size={18} />
+                  <span>Esegui ottimizzazione</span>
                 </button>
               </div>
 

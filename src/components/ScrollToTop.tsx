@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { animateScrollTop } from '../hooks/useKeyboardScroll';
+import { OfficeScrollUpIcon } from './OfficeIcons';
 
 interface ScrollToTopProps {
   scrollContainerRef?: React.RefObject<HTMLDivElement>;
@@ -61,18 +62,7 @@ export const ScrollToTop: React.FC<ScrollToTopProps> = ({ scrollContainerRef }) 
       aria-label="Torna all'inizio della pagina"
       title="Torna su"
     >
-      <svg
-        viewBox="0 0 24 24"
-        width="22"
-        height="22"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M18 15l-6-6-6 6" />
-      </svg>
+      <OfficeScrollUpIcon size={24} />
     </button>
   );
 };

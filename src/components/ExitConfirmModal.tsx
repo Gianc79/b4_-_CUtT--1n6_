@@ -1,4 +1,5 @@
 import React from 'react';
+import { OfficeExitIcon } from './OfficeIcons';
 
 export interface ExitConfirmModalProps {
   isOpen: boolean;
@@ -24,31 +25,7 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
         onClick={e => e.stopPropagation()}
       >
         <div className="exit-modal-icon-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="32" height="32" fill="none">
-            <path
-              d="M11 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H11"
-              stroke="#DC2626"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M15.5 7.5L20 12l-4.5 4.5"
-              stroke="#DC2626"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <line
-              x1="9.5"
-              y1="12"
-              x2="19.5"
-              y2="12"
-              stroke="#DC2626"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-          </svg>
+          <OfficeExitIcon size={34} />
         </div>
 
         <h3 id="exit-modal-title" className="exit-modal-title">

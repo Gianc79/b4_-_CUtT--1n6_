@@ -11,7 +11,14 @@ import {
 } from '../utils/math';
 import { DiameterFilter } from './DiameterFilter';
 import { ConfirmModal } from './ConfirmModal';
-import { ExcelImportIcon, ExcelExportIcon, SortTableIcon } from './ExcelIcons';
+import {
+  OfficeExcelImportIcon,
+  OfficeExcelExportIcon,
+  OfficeSortAZIcon,
+  OfficeTrashIcon,
+  OfficeAddCircleIcon,
+  OfficeUndoIcon,
+} from './OfficeIcons';
 import { InfoTooltip } from './InfoTooltip';
 import { useSwipeRightDismiss } from './Toast';
 
@@ -512,7 +519,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Importa da Excel (.xlsx)"
             aria-label="Importa da Excel"
           >
-            <ExcelImportIcon size={26} />
+            <OfficeExcelImportIcon size={26} />
           </button>
           <button
             className="xls-action-icon-btn"
@@ -521,7 +528,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Esporta in Excel (.xlsx)"
             aria-label="Esporta in Excel"
           >
-            <ExcelExportIcon size={26} />
+            <OfficeExcelExportIcon size={26} />
           </button>
           <input
             ref={fileInputRef}
@@ -586,7 +593,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title={`Ordina ${kind === 'stockDetail' ? 'Giacenza' : 'Richiesta'}`}
             aria-label="Ordina tabella"
           >
-            <SortTableIcon size={38} />
+            <OfficeSortAZIcon size={36} />
           </button>
         </div>
 
@@ -633,7 +640,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           : 'Svuota tabella'
                       }
                     >
-                      ×
+                      <OfficeTrashIcon size={17} />
                     </button>
                   </th>
                 </tr>
@@ -745,7 +752,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           aria-label={`Elimina riga ${i + 1}`}
                           title="Elimina riga"
                         >
-                          ×
+                          <OfficeTrashIcon size={18} />
                         </button>
                       </td>
                     </tr>
@@ -761,7 +768,8 @@ export const MasterTable: React.FC<MasterTableProps> = ({
               type="button"
               onClick={handleAddRow}
             >
-              ＋ Aggiungi Riga
+              <OfficeAddCircleIcon size={17} />
+              <span>Aggiungi Riga</span>
             </button>
           </div>
 
@@ -787,7 +795,8 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             onClick={handleUndoDelete}
             title="Annulla eliminazione"
           >
-            <span className="undo-icon">↶</span> Annulla
+            <OfficeUndoIcon size={18} />
+            <span>Annulla</span>
           </button>
         </div>
       )}
