@@ -24,16 +24,25 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
+
+      - name: Cache librerie Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
       - name: Installa dipendenze e compila Web App
         run: |
           npm install
+          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0 @capacitor/keyboard@^6.0.0
           npm run build
 
-      - name: Configura Capacitor e genera progetto Android
+      - name: Genera progetto Android e configura tastiera
         run: |
-          npm install @capacitor/core@^6.0.0 @capacitor/cli@^6.0.0 @capacitor/android@^6.0.0 @capacitor/keyboard@^6.0.0
           npx cap init "TaglioBarre" "com.tagliobarre.app" --web-dir dist || true
           npx cap add android || true
           sed -i 's/android:windowSoftInputMode="[^"]*"/android:windowSoftInputMode="adjustNothing"/' android/app/src/main/AndroidManifest.xml
