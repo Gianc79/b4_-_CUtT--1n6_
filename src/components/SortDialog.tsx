@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SortLevel } from '../types';
 import {
+  CheckIcon,
   OfficeSortDirectionIcon,
   OfficeAddCircleIcon,
   OfficeRemoveCircleIcon,
@@ -9,6 +10,7 @@ import {
 interface SortDialogProps {
   isOpen: boolean;
   kind: 'stockDetail' | 'demandDetail';
+  currentLevels?: SortLevel[] | null;
   onClose: () => void;
   onApplySort: (levels: SortLevel[]) => void;
 }
@@ -44,25 +46,39 @@ const QUICK_SORT_PRESETS: { label: string; levels: SortLevel[] }[] = [
   },
 ];
 
+const DEFAULT_SORT_LEVELS: SortLevel[] = [
+  { field: 'diameter', direction: 'desc' },
+  { field: 'length', direction: 'desc' },
+];
+
+function areSortLevelsEqual(
+  a: SortLevel[] | null | undefined,
+  b: SortLevel[]
+): boolean {
+  if (!a || a.length !== b.length) return false;
+  return a.every(
+    (item, idx) => item.field === b[idx].field && item.direction === b[idx].direction
+  );
+}
+
 export const SortDialog: React.FC<SortDialogProps> = ({
   isOpen,
   kind,
+  currentLevels,
   onClose,
   onApplySort,
 }) => {
-  const [levels, setLevels] = useState<SortLevel[]>([
-    { field: 'diameter', direction: 'desc' },
-    { field: 'length', direction: 'desc' },
-  ]);
+  const [levels, setLevels] = useState<SortLevel[]>(DEFAULT_SORT_LEVELS);
 
   useEffect(() => {
     if (isOpen) {
-      setLevels([
-        { field: 'diameter', direction: 'desc' },
-        { field: 'length', direction: 'desc' },
-      ]);
+      if (currentLevels && currentLevels.length > 0) {
+        setLevels(currentLevels.map(l => ({ ...l })));
+      } else {
+        setLevels(DEFAULT_SORT_LEVELS.map(l => ({ ...l })));
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, currentLevels]);
 
   if (!isOpen) return null;
 
@@ -111,7 +127,7 @@ export const SortDialog: React.FC<SortDialogProps> = ({
     <div className="in-app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sort-dialog-title">
       <div className="in-app-modal sort-dialog-card" onClick={e => e.stopPropagation()}>
         <form onSubmit={handleSubmit}>
-          <div className="in-app-modal-head">
+          <div className="in-app-modal-head sort-dialog-head">
             <h3 id="sort-dialog-title">
               {kind === 'stockDetail' ? 'Ordina Giacenza' : 'Ordina Richiesta'}
             </h3>
@@ -128,16 +144,21 @@ export const SortDialog: React.FC<SortDialogProps> = ({
           <div className="sort-presets-section">
             <div className="sort-section-caption">Ordinamento rapido</div>
             <div className="sort-presets-grid">
-              {QUICK_SORT_PRESETS.map(preset => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  className="sort-preset-btn"
-                  onClick={() => handleQuickPreset(preset.levels)}
-                >
-                  {preset.label}
-                </button>
-              ))}
+              {QUICK_SORT_PRESETS.map(preset => {
+                const isCurrent = areSortLevelsEqual(currentLevels, preset.levels);
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    className={`sort-preset-btn ${isCurrent ? 'is-current' : ''}`.trim()}
+                    aria-pressed={isCurrent}
+                    onClick={() => handleQuickPreset(preset.levels)}
+                  >
+                    {isCurrent && <CheckIcon size={14} className="sort-preset-check" />}
+                    <span>{preset.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -179,8 +200,7 @@ export const SortDialog: React.FC<SortDialogProps> = ({
                     title={isAsc ? 'Crescente (clicca per invertire)' : 'Decrescente (clicca per invertire)'}
                     aria-label={isAsc ? 'Ordinamento crescente' : 'Ordinamento decrescente'}
                   >
-                    <OfficeSortDirectionIcon isAsc={isAsc} size={17} />
-                    <span>{isAsc ? 'Cresc.' : 'Decr.'}</span>
+                    <OfficeSortDirectionIcon isAsc={isAsc} size={19} />
                   </button>
                 </div>
               );
@@ -190,7 +210,7 @@ export const SortDialog: React.FC<SortDialogProps> = ({
           <div className="sort-level-controls">
             <button
               type="button"
-              className="btn ghost small"
+              className="btn ghost small sort-control-btn"
               onClick={handleAddLevel}
               disabled={levels.length >= SORT_FIELDS.length}
             >
@@ -199,7 +219,7 @@ export const SortDialog: React.FC<SortDialogProps> = ({
             </button>
             <button
               type="button"
-              className="btn ghost small"
+              className="btn ghost small sort-control-btn"
               onClick={handleRemoveLevel}
               disabled={levels.length <= 1}
             >

@@ -737,10 +737,10 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   min-height: 38px;
   min-width: 38px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 9px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -764,7 +764,9 @@ textarea:focus-visible {
 
 @media (max-width: 480px) {
   .tool-btn {
-    padding: 0 10px;
+    width: 38px;
+    height: 38px;
+    padding: 0;
   }
   .tool-btn-label {
     display: none;
@@ -1015,6 +1017,34 @@ textarea:focus-visible {
   min-width: 0;
 }
 
+.master-panel-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.panel-head-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.panel-head-top-row h3 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-head-filter-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
 .panel-head-actions {
   display: inline-flex;
   align-items: center;
@@ -1066,6 +1096,17 @@ textarea:focus-visible {
   color: var(--danger-ink);
 }
 
+.delete-mode-icon-only {
+  width: 36px;
+  padding: 0;
+}
+
+.delete-mode-close-x {
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 700;
+}
+
 .delete-mode-btn:hover {
   background: var(--danger-soft);
   border-color: var(--danger);
@@ -1089,7 +1130,7 @@ textarea:focus-visible {
   .panel-body {
     padding: 10px 10px 12px;
   }
-  .panel-action-btn {
+  .panel-action-btn:not(.delete-mode-icon-only) {
     padding: 0 10px;
     font-size: 12px;
   }
@@ -1390,11 +1431,52 @@ textarea:focus-visible {
   border-radius: var(--radius);
 }
 
+.master-table-wrap {
+  position: relative;
+  overflow: hidden;
+}
+
+.row-swipe-underlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  background: #dc2626;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding-left: 18px;
+  pointer-events: none;
+  transition: background-color 0.14s ease;
+}
+
+.row-swipe-underlay.is-armed {
+  background: #b91c1c;
+}
+
+.row-swipe-underlay-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.14s ease;
+}
+
+.row-swipe-underlay.is-armed .row-swipe-underlay-icon {
+  transform: scale(1.14);
+}
+
 .data-table {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
+}
+
+.master-table {
+  position: relative;
+  z-index: 2;
+  table-layout: fixed;
+  background: transparent;
 }
 
 .data-table thead th {
@@ -1458,20 +1540,16 @@ textarea:focus-visible {
 
 .data-table tbody tr.row-swiping-delete {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   transition: none;
 }
 
 .data-table tbody tr.row-swiping-delete td {
-  background: var(--danger-soft);
+  background: var(--surface);
 }
 
-.data-table tbody tr.row-swipe-armed td {
-  background: var(--danger-border);
-}
-
-.master-table {
-  table-layout: fixed;
+.data-table tbody tr.row-swiping-delete td:first-child {
+  box-shadow: -6px 0 14px rgba(15, 23, 42, 0.24);
 }
 
 /* 4 spacious columns (no trash column -> Diameter never truncates!) */
@@ -1492,26 +1570,7 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.dia-select-wrap {
-  position: relative;
-  width: 100%;
-}
-
-.dia-select-wrap::after {
-  content: "";
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  width: 6px;
-  height: 6px;
-  border-right: 1.8px solid var(--muted);
-  border-bottom: 1.8px solid var(--muted);
-  transform: translateY(-65%) rotate(45deg);
-  pointer-events: none;
-}
-
-.cell-input,
-.cell-select {
+.cell-input {
   width: 100%;
   min-width: 0;
   height: 38px;
@@ -1528,24 +1587,17 @@ textarea:focus-visible {
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.cell-select {
-  appearance: none;
-  -webkit-appearance: none;
-  padding: 0 20px 0 6px;
-  text-align: center;
-  text-align-last: center;
-  cursor: pointer;
+.cell-dia-input {
+  letter-spacing: -0.01em;
 }
 
-.cell-input:focus,
-.cell-select:focus {
+.cell-input:focus {
   border-color: var(--info);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
   outline: none;
 }
 
-.cell-input-readonly,
-.cell-select:disabled {
+.cell-input-readonly {
   background: var(--surface-hover);
   color: var(--muted);
   cursor: not-allowed;
@@ -1558,29 +1610,36 @@ textarea:focus-visible {
   color: var(--ink-secondary);
 }
 
-.table-bottom-actions {
-  display: flex;
+/* Smart footer row for adding a new record (Proposta B, senza riga Totale) */
+.add-row-footer-row td {
+  padding: 0;
+  border-top: 1.5px dashed var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.add-row-footer-btn {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--info-ink);
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
-  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
-.table-swipe-hint {
-  font-size: 11.5px;
-  color: var(--muted);
-  line-height: 1.3;
+.add-row-footer-btn:hover {
+  background: var(--info-soft);
+  color: var(--info);
 }
 
-@media (min-width: 768px) {
-  .table-swipe-hint {
-    visibility: hidden;
-  }
-}
-
-.add-row-btn {
-  margin-left: auto;
+.add-row-footer-btn:active {
+  background: var(--info-soft);
 }
 
 .table-keyboard-bottom-spacer {
@@ -2318,7 +2377,45 @@ textarea:focus-visible {
   flex: 1 1 120px;
 }
 
-/* Sort Dialog (Quick 1-Tap Presets + Custom Multi-Level) */
+/* Sort Dialog (Light-Blue Gradient Header, Active Preset Highlight, Equal-Width Multi-Level) */
+.sort-dialog-head {
+  background: linear-gradient(135deg, #cfe5ff 0%, #eaf4ff 55%, #f5f9ff 100%);
+  border-bottom: 1px solid #bfdbfe;
+  color: #0f2942;
+}
+
+.sort-dialog-head h3 {
+  color: #0f2942;
+}
+
+.sort-dialog-head .in-app-modal-close {
+  color: #1e3a5f;
+}
+
+.sort-dialog-head .in-app-modal-close:hover {
+  background: rgba(37, 99, 235, 0.12);
+  color: #0f2942;
+}
+
+html[data-theme="dark"] .sort-dialog-head {
+  background: linear-gradient(135deg, #163156 0%, #102442 60%, #0d1d35 100%);
+  border-bottom-color: #24436e;
+  color: #eff6ff;
+}
+
+html[data-theme="dark"] .sort-dialog-head h3 {
+  color: #eff6ff;
+}
+
+html[data-theme="dark"] .sort-dialog-head .in-app-modal-close {
+  color: #bfdbfe;
+}
+
+html[data-theme="dark"] .sort-dialog-head .in-app-modal-close:hover {
+  background: rgba(96, 165, 250, 0.16);
+  color: #ffffff;
+}
+
 .sort-presets-section {
   padding: 12px 18px 10px;
   background: var(--surface-subtle);
@@ -2345,6 +2442,10 @@ textarea:focus-visible {
 }
 
 .sort-preset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   min-height: 36px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -2354,12 +2455,29 @@ textarea:focus-visible {
   font-size: 12px;
   font-weight: 700;
   text-align: center;
-  transition: background-color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, transform 0.1s ease;
 }
 
 .sort-preset-btn:hover {
   background: var(--info-soft);
   border-color: var(--info);
+}
+
+.sort-preset-btn.is-current {
+  background: var(--info);
+  border-color: var(--info);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+}
+
+.sort-preset-btn.is-current:hover {
+  background: var(--info);
+  border-color: var(--info);
+  color: #ffffff;
+}
+
+.sort-preset-check {
+  flex-shrink: 0;
 }
 
 .sort-preset-btn:active {
@@ -2375,7 +2493,7 @@ textarea:focus-visible {
 
 .sort-level-row {
   display: grid;
-  grid-template-columns: 78px 1fr auto;
+  grid-template-columns: 76px minmax(144px, 1fr) 38px;
   align-items: center;
   gap: 8px;
 }
@@ -2384,23 +2502,108 @@ textarea:focus-visible {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .sort-level-select {
+  width: 100%;
+  min-width: 144px;
   height: 38px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-subtle);
+  color: var(--ink);
   padding: 0 10px;
   font-size: 13px;
   font-weight: 600;
 }
 
+.sort-dir-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .sort-level-controls {
   padding: 6px 18px 8px;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  flex-wrap: wrap;
+}
+
+.sort-control-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 0 8px !important;
+  white-space: nowrap;
+  font-size: 12px !important;
+}
+
+/* XLS Import Options Modal (Integra vs Sostituisci) */
+.xls-import-modal-card {
+  max-width: 450px;
+}
+
+.xls-import-summary {
+  margin-bottom: 12px !important;
+}
+
+.xls-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.xls-import-option-btn {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+}
+
+.xls-import-option-btn strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.xls-import-option-btn span {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.38;
+}
+
+.xls-import-option-btn.is-merge {
+  border-color: var(--info-border);
+  background: var(--info-soft);
+}
+
+.xls-import-option-btn.is-merge strong {
+  color: var(--info-ink);
+}
+
+.xls-import-option-btn.is-merge:hover {
+  border-color: var(--info);
+}
+
+.xls-import-option-btn.is-replace:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.xls-import-option-btn:active {
+  transform: scale(0.99);
 }
 
 /* Paste Modal */
@@ -2601,7 +2804,7 @@ textarea:focus-visible {
   transform: rotate(45deg);
 }
 
-/* Toasts & Undo Toast */
+/* Toasts & Undo Toast (Swipe right to dismiss smoothly on mobile & desktop) */
 .toast,
 .undo-toast {
   position: fixed;
@@ -2621,6 +2824,16 @@ textarea:focus-visible {
   box-shadow: var(--shadow-lg);
   transition: transform 0.18s ease, opacity 0.18s ease;
   white-space: nowrap;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.toast.is-swiping,
+.undo-toast.is-swiping {
+  transition: none;
+  cursor: grabbing;
 }
 
 @media (min-width: 768px) {

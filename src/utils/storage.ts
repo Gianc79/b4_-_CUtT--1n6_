@@ -148,16 +148,79 @@ export function saveState(state: AppState): boolean {
   }
 }
 
-export function download(name: string, content: BlobPart, type = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type });
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = res.indexOf(',');
+      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Errore lettura file'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function isMobileOrTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return coarse || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+}
+
+export async function download(
+  name: string,
+  content: BlobPart,
+  type = 'text/plain;charset=utf-8'
+): Promise<'saved' | 'cancelled'> {
+  const cleanMime = type.split(';')[0] || 'application/octet-stream';
+  const blob = content instanceof Blob ? content : new Blob([content], { type });
+
+  // 1) Bridge nativo Android APK (salva in Download tramite MediaStore)
+  const nativeSaver = (window as any).AndroidFileSaver;
+  if (nativeSaver && typeof nativeSaver.saveFile === 'function') {
+    try {
+      const b64 = await blobToBase64(blob);
+      const ok = nativeSaver.saveFile(name, b64, cleanMime);
+      if (ok) return 'saved';
+    } catch {
+      // Fallback alle strategie successive
+    }
+  }
+
+  // 2) Smartphone PWA / Browser mobile: prova Web Share API con file reale
+  if (
+    isMobileOrTouchDevice() &&
+    typeof navigator !== 'undefined' &&
+    typeof navigator.share === 'function' &&
+    typeof File === 'function'
+  ) {
+    try {
+      const file = new File([blob], name, { type: cleanMime });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: name });
+        return 'saved';
+      }
+    } catch (e: any) {
+      if (e && e.name === 'AbortError') return 'cancelled';
+      // Fallback al download classico tramite link
+    }
+  }
+
+  // 3) Download browser standard tramite Object URL
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
+  a.rel = 'noopener';
+  a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 4000);
+  return 'saved';
 }
 
 export function appFileContent(state: AppState): string {
@@ -258,7 +321,17 @@ export async function saveWithPicker({
   extension: string;
   startInDownloads?: boolean;
 }): Promise<{ supported: boolean; cancelled?: boolean; handle?: any }> {
-  if (typeof (window as any).showSaveFilePicker !== 'function') return { supported: false };
+  if (
+    typeof (window as any).showSaveFilePicker !== 'function' ||
+    (window as any).AndroidFileSaver
+  ) {
+    return { supported: false };
+  }
+  try {
+    if (window.self !== window.top) return { supported: false };
+  } catch {
+    return { supported: false };
+  }
   try {
     const handle = await (window as any).showSaveFilePicker({
       suggestedName: name,
@@ -274,7 +347,7 @@ export async function saveWithPicker({
     return { supported: true, handle };
   } catch (e: any) {
     if (e && e.name === 'AbortError') return { supported: true, cancelled: true };
-    throw e;
+    return { supported: false };
   }
 }
 
@@ -298,8 +371,10 @@ export async function saveAsAppFile(state: AppState, onToast: (msg: string) => v
   } catch {
     // Fallback automatico al download diretto
   }
-  download(fileName, content, 'application/json;charset=utf-8');
-  onToast('File salvato');
+  const dlStatus = await download(fileName, content, 'application/json;charset=utf-8');
+  if (dlStatus === 'saved') {
+    onToast('File salvato');
+  }
 }
 
 export async function saveCurrentFile(state: AppState, onToast: (msg: string) => void) {

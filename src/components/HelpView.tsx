@@ -19,12 +19,12 @@ export const HelpView: React.FC = () => {
           <div>
             <h4>Compila Giacenza e Richiesta in modo rapido</h4>
             <p>
-              Seleziona il diametro tra i 18 valori commerciali ammessi (da Ø 6 a Ø 40 mm),
-              inserisci il numero di barre/pezzi (1 – 10.000) e la lunghezza in centimetri
-              (1 – 1.200 cm). Premendo <strong>Invio</strong> sulla lunghezza, la nuova riga
-              eredita il diametro e passa subito a <strong>Numero</strong> mantenendo attiva la
-              tastiera; in <strong>Richiesta</strong> una barra di verifica ti avvisa in tempo reale
-              se la Giacenza è sufficiente per ogni diametro.
+              Inserisci il diametro tra i valori interi pari ammessi (da Ø 6 a Ø 40 mm),
+              il numero di barre/pezzi (1 – 10.000) e la lunghezza in centimetri (1 – 1.200 cm).
+              Premendo <strong>Invio</strong> la tastiera rimane attiva per tutta la sequenza:
+              sull&apos;ultima riga la nuova voce eredita il diametro precedente con il campo
+              selezionato pronto per conferma o modifica. In <strong>Richiesta</strong> una barra
+              di verifica controlla in tempo reale la copertura della Giacenza.
             </p>
           </div>
         </div>
@@ -32,13 +32,14 @@ export const HelpView: React.FC = () => {
         <div className="guide-item">
           <div className="guide-num">2</div>
           <div>
-            <h4>Incolla da Excel, importa file .xlsx o ordina</h4>
+            <h4>Importa ed esporta file Excel (.xlsx) o ordina</h4>
             <p>
               Puoi importare ed esportare fogli <strong>.xlsx</strong> separati per Giacenza e
-              Richiesta, oppure usare il pulsante <strong>Incolla</strong> (o Ctrl+V in tabella)
-              per copiare righe direttamente da Excel o Google Fogli scegliendo se accodarle o
-              sostituire la tabella. Il pulsante <strong>Ordina</strong> consente fino a tre
-              livelli di ordinamento combinati.
+              Richiesta: quando la tabella contiene già dati, puoi scegliere se{' '}
+              <strong>Integrare</strong> (aggiungendo i nuovi record e sommando le quantità di
+              uguale diametro e lunghezza) oppure <strong>Sostituire</strong> l&apos;elenco. Il
+              pulsante <strong>Ordina</strong> offre scorciatoie rapide e fino a tre livelli
+              combinati.
             </p>
           </div>
         </div>

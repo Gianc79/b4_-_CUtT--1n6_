@@ -3,6 +3,7 @@ import { AppState, MasterRow, SortLevel, ThemeMode } from './types';
 import {
   blankMaster,
   inputNumber,
+  isBlankMaster,
   n,
   newId,
   validDiameter,
@@ -32,7 +33,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
-import { OfficePlayOptimizeIcon } from './components/OfficeIcons';
+import { OfficeExcelImportIcon, OfficePlayOptimizeIcon } from './components/OfficeIcons';
 import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
@@ -55,6 +56,13 @@ export const App: React.FC = () => {
     completedOperationKeys: string[];
   } | null>(null);
   const [sortKind, setSortKind] = useState<'stockDetail' | 'demandDetail' | null>(null);
+  const [lastSortLevels, setLastSortLevels] = useState<{
+    stockDetail: SortLevel[] | null;
+    demandDetail: SortLevel[] | null;
+  }>({
+    stockDetail: null,
+    demandDetail: null,
+  });
   const [showExitModal, setShowExitModal] = useState<boolean>(false);
   const [stockFilterDiameter, setStockFilterDiameter] = useState<number | 'all'>('all');
   const [demandFilterDiameter, setDemandFilterDiameter] = useState<number | 'all'>('all');
@@ -365,6 +373,10 @@ export const App: React.FC = () => {
     const currentRows = state[sortKind];
     const sorted = sortRows(currentRows, levels);
     setState(prev => ({ ...prev, [sortKind]: sorted }));
+    setLastSortLevels(prev => ({
+      ...prev,
+      [sortKind]: levels.map(l => ({ ...l })),
+    }));
     if (lastOptimizationSnapshot) {
       setLastOptimizationSnapshot(null);
     }
@@ -634,6 +646,15 @@ export const App: React.FC = () => {
     const label = kind === 'stockDetail' ? 'Giacenza' : 'Richiesta';
     try {
       const imported = await parseMasterXls(file);
+      const hasExistingData = state[kind].some(r => !isBlankMaster(r));
+      if (!hasExistingData) {
+        setState(prev => ({ ...prev, [kind]: imported }));
+        if (lastOptimizationSnapshot) {
+          setLastOptimizationSnapshot(null);
+        }
+        showToast(`${label} importata (${imported.length} record)`);
+        return;
+      }
       setPendingXlsImport({ kind, rows: imported, label });
     } catch (e: any) {
       setImportErrorModal({
@@ -643,14 +664,52 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleConfirmXlsImport = () => {
+  const handleConfirmXlsImport = (mode: 'replace' | 'merge') => {
     if (!pendingXlsImport) return;
-    const { kind, rows, label } = pendingXlsImport;
-    setState(prev => ({ ...prev, [kind]: rows }));
+    const { kind, rows: importedRows, label } = pendingXlsImport;
+
+    if (mode === 'replace') {
+      setState(prev => ({ ...prev, [kind]: importedRows }));
+      if (lastOptimizationSnapshot) {
+        setLastOptimizationSnapshot(null);
+      }
+      showToast(`${label} sostituita (${importedRows.length} record)`);
+      setPendingXlsImport(null);
+      return;
+    }
+
+    // Modalità Integra: aggiunge i record nuovi e somma le quantità di quelli con uguale Ø e lunghezza
+    setState(prev => {
+      const merged = prev[kind].filter(r => !isBlankMaster(r)).map(r => ({ ...r }));
+      for (const incoming of importedRows) {
+        const incD = inputNumber(incoming.diameter);
+        const incL = inputNumber(incoming.length);
+        const incQ = inputNumber(incoming.qty) || 0;
+        if (!validDiameter(incD) || !incL || incQ <= 0) continue;
+
+        const existing = merged.find(
+          r =>
+            inputNumber(r.diameter) === incD &&
+            inputNumber(r.length) === incL &&
+            (inputNumber(r.qty) || 0) > 0
+        );
+        if (existing) {
+          const nextQty = (inputNumber(existing.qty) || 0) + incQ;
+          existing.qty = String(Math.min(10000, nextQty));
+        } else {
+          merged.push({ ...incoming, id: newId() });
+        }
+      }
+      return {
+        ...prev,
+        [kind]: merged.length > 0 ? merged : [blankMaster()],
+      };
+    });
+
     if (lastOptimizationSnapshot) {
       setLastOptimizationSnapshot(null);
     }
-    showToast(`${label} importata`);
+    showToast(`${label} integrata`);
     setPendingXlsImport(null);
   };
 
@@ -707,7 +766,7 @@ export const App: React.FC = () => {
                   <>
                     Gestisci la Giacenza delle barre disponibili in magazzino.
                     <br />
-                    Puoi incollare righe da Excel oppure importare ed esportare file .xlsx.
+                    Puoi importare o esportare i dati in formato Excel (.xlsx).
                   </>
                 }
                 rows={state.stockDetail}
@@ -856,22 +915,72 @@ export const App: React.FC = () => {
       <SortDialog
         isOpen={sortKind !== null}
         kind={sortKind || 'stockDetail'}
+        currentLevels={sortKind ? lastSortLevels[sortKind] : null}
         onClose={() => setSortKind(null)}
         onApplySort={handleApplySort}
       />
 
-      <ConfirmModal
-        isOpen={pendingXlsImport !== null}
-        title="Importa da Excel"
-        message="I dati attuali stanno per essere sostituiti. Continuare?"
-        confirmText="Sostituisci"
-        cancelText="Annulla"
-        showCancel={true}
-        showCloseButton={false}
-        closeOnBackdrop={false}
-        onConfirm={handleConfirmXlsImport}
-        onCancel={() => setPendingXlsImport(null)}
-      />
+      {pendingXlsImport && (
+        <div
+          className="in-app-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="xls-import-modal-title"
+        >
+          <div className="in-app-modal xls-import-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="in-app-modal-head sort-dialog-head">
+              <div className="modal-title-with-icon">
+                <OfficeExcelImportIcon size={20} />
+                <h3 id="xls-import-modal-title">Importa {pendingXlsImport.label} da Excel</h3>
+              </div>
+              <button
+                type="button"
+                className="in-app-modal-close"
+                onClick={() => setPendingXlsImport(null)}
+                aria-label="Chiudi finestra importazione Excel"
+              >
+                ×
+              </button>
+            </div>
+            <div className="in-app-modal-body">
+              <p className="xls-import-summary">
+                Trovati <strong>{pendingXlsImport.rows.length}</strong>{' '}
+                {pendingXlsImport.rows.length === 1 ? 'record valido' : 'record validi'} nel file
+                selezionato. Come vuoi procedere?
+              </p>
+              <div className="xls-import-options">
+                <button
+                  type="button"
+                  className="xls-import-option-btn is-merge"
+                  onClick={() => handleConfirmXlsImport('merge')}
+                >
+                  <strong>Integra con i dati attuali</strong>
+                  <span>
+                    Aggiunge i nuovi record e somma le quantità di quelli con uguale Ø e lunghezza.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="xls-import-option-btn is-replace"
+                  onClick={() => handleConfirmXlsImport('replace')}
+                >
+                  <strong>Sostituisci la tabella corrente</strong>
+                  <span>Elimina le righe attuali e importa solo i dati del file Excel.</span>
+                </button>
+              </div>
+            </div>
+            <div className="in-app-modal-actions">
+              <button
+                type="button"
+                className="btn neutral modal-btn-half"
+                onClick={() => setPendingXlsImport(null)}
+              >
+                Annulla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         isOpen={pendingJsonImport !== null}

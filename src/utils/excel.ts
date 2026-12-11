@@ -259,8 +259,16 @@ export async function exportMasterXls(
   projectName?: string
 ) {
   try {
+    const validRows = validMasterRows(rowsData);
+    if (!validRows.length) {
+      onToast(
+        `Nessun dato valido in ${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} da esportare`
+      );
+      return;
+    }
+
     const rows: (string | number)[][] = [['Diametro [mm]', 'Nr.', 'L [cm]']];
-    for (const r of validMasterRows(rowsData)) {
+    for (const r of validRows) {
       const d = inputNumber(r.diameter)!;
       const q = inputNumber(r.qty)!;
       const l = inputNumber(r.length)!;
@@ -277,30 +285,33 @@ export async function exportMasterXls(
     }
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, labelName === 'giacenza' ? 'Giacenza' : 'Richiesta');
-    const content = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'
+    );
+    const rawArray = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const content = new Uint8Array(rawArray);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName(labelName, 'xlsx', projectName);
 
-    try {
-      const result = await saveWithPicker({
-        name: fileName,
-        content,
-        type: mime,
-        description: `Esportazione Excel ${labelName}`,
-        extension: '.xlsx',
-      });
-      if (result.cancelled) return;
-      if (result.supported) {
-        onToast(`${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} esportata`);
-        return;
-      }
-    } catch (e: any) {
-      if (e && e.name === 'AbortError') return;
+    const pickerResult = await saveWithPicker({
+      name: fileName,
+      content,
+      type: mime,
+      description: `Esportazione Excel ${labelName}`,
+      extension: '.xlsx',
+    });
+    if (pickerResult.cancelled) return;
+    if (pickerResult.supported) {
+      onToast(`${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} esportata`);
+      return;
     }
 
-    download(fileName, content, mime);
-    onToast(`${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} esportata`);
+    const dlStatus = await download(fileName, content, mime);
+    if (dlStatus === 'saved') {
+      onToast(`${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} esportata`);
+    }
   } catch (e: any) {
     onToast(`Errore esportazione Excel: ${e?.message || 'impossibile creare il file'}`);
   }
@@ -389,29 +400,28 @@ export async function exportPlanXls(
       ? `Piano ${projectName.trim()}`.slice(0, 31)
       : 'Piano di taglio';
     XLSX.utils.book_append_sheet(workbook, worksheet, sheetTitle);
-    const content = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const rawArray = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const content = new Uint8Array(rawArray);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName('piano-taglio', 'xlsx', projectName);
 
-    try {
-      const saveRes = await saveWithPicker({
-        name: fileName,
-        content,
-        type: mime,
-        description: 'Piano di taglio Excel',
-        extension: '.xlsx',
-      });
-      if (saveRes.cancelled) return;
-      if (saveRes.supported) {
-        onToast('Piano esportato in Excel');
-        return;
-      }
-    } catch (e: any) {
-      if (e && e.name === 'AbortError') return;
+    const saveRes = await saveWithPicker({
+      name: fileName,
+      content,
+      type: mime,
+      description: 'Piano di taglio Excel',
+      extension: '.xlsx',
+    });
+    if (saveRes.cancelled) return;
+    if (saveRes.supported) {
+      onToast('Piano esportato in Excel');
+      return;
     }
 
-    download(fileName, content, mime);
-    onToast('Piano esportato in Excel');
+    const dlStatus = await download(fileName, content, mime);
+    if (dlStatus === 'saved') {
+      onToast('Piano esportato in Excel');
+    }
   } catch (e: any) {
     onToast(`Errore esportazione piano: ${e?.message || 'impossibile creare il file'}`);
   }

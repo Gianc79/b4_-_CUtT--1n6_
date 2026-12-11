@@ -330,14 +330,17 @@ export const OfficeTrashIcon: React.FC<OfficeIconProps> = ({ size = 18, classNam
 
 export const OfficeRulerIcon: React.FC<OfficeIconProps> = ({ size = 20, className }) => (
   <svg {...svgProps(size, className)}>
-    <rect x="2.5" y="7" width="19" height="10" rx="2.2" fill="#2563EB" />
-    <rect x="2.5" y="7" width="19" height="3.2" rx="1.8" fill="#60A5FA" />
-    <path
-      d="M6.5 7v4M10 7v2.6M13.5 7v4M17 7v2.6"
-      stroke="#FFFFFF"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
+    <g transform="rotate(-45 12 12)">
+      <rect x="2" y="8.2" width="20" height="7.6" rx="1.8" fill="#2563EB" />
+      <rect x="2" y="13.2" width="20" height="2.6" rx="1" fill="#1D4ED8" />
+      <path
+        d="M5.5 8.2v2.8M8.2 8.2v1.8M10.9 8.2v2.8M13.6 8.2v1.8M16.3 8.2v2.8M19 8.2v1.8"
+        stroke="#FFFFFF"
+        strokeWidth="1.35"
+        strokeLinecap="round"
+      />
+      <circle cx="19.4" cy="13.2" r="0.8" fill="#BFDBFE" />
+    </g>
   </svg>
 );
 

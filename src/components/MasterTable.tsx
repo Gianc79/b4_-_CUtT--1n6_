@@ -6,15 +6,11 @@ import {
   fmt,
   intFmt,
   inputNumber,
-  isBlankMaster,
-  newId,
   unitWeight,
   validDiameter,
 } from '../utils/math';
-import { VALID_DIAMETERS } from '../utils/constants';
 import { DiameterFilter } from './DiameterFilter';
 import { ConfirmModal } from './ConfirmModal';
-import { PasteModal } from './PasteModal';
 import {
   OfficeExcelImportIcon,
   OfficeExcelExportIcon,
@@ -22,7 +18,6 @@ import {
   OfficeTrashIcon,
   OfficeAddCircleIcon,
   OfficeUndoIcon,
-  ClipboardPasteIcon,
   OfficeStatusSuccessIcon,
   OfficeStatusWarningIcon,
   OfficeRulerIcon,
@@ -76,7 +71,7 @@ interface SwipeState {
   isHorizontal: boolean;
 }
 
-const SWIPE_DELETE_THRESHOLD = -76;
+const SWIPE_DELETE_THRESHOLD = 76;
 
 export const MasterTable: React.FC<MasterTableProps> = ({
   kind,
@@ -105,24 +100,30 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
-  const bottomActionsRef = useRef<HTMLDivElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const bottomActionsRef = useRef<HTMLTableSectionElement>(null);
 
   const lastAddedRowIdRef = useRef<string | null>(null);
   const lastEnterTimestampRef = useRef<number>(0);
   const cellPreviousValuesRef = useRef<Record<string, string>>({});
+  const skipDiaBlurCheckRef = useRef<string | null>(null);
 
   const [clearTableModalOpen, setClearTableModalOpen] = useState(false);
   const [duplicateCandidate, setDuplicateCandidate] = useState<DuplicateCandidate | null>(null);
-  const [pasteModalOpen, setPasteModalOpen] = useState(false);
-  const [pasteInitialText, setPasteInitialText] = useState('');
+  const [focusedDiaRowId, setFocusedDiaRowId] = useState<string | null>(null);
 
   // Modalità selezione multipla per eliminazione 1 / più / tutti i record
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(() => new Set());
 
-  // Swipe verso sinistra per eliminazione rapida su smartphone
+  // Swipe verso destra per eliminazione rapida su smartphone (con sfondo rosso e cestino sotto)
   const swipeRef = useRef<SwipeState | null>(null);
-  const [swipingRow, setSwipingRow] = useState<{ rowId: string; offset: number } | null>(null);
+  const [swipingRow, setSwipingRow] = useState<{
+    rowId: string;
+    offset: number;
+    top: number;
+    height: number;
+  } | null>(null);
 
   const [deletedBatch, setDeletedBatch] = useState<DeletedBatchRecord | null>(null);
   const undoTimerRef = useRef<number | null>(null);
@@ -324,12 +325,88 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   };
 
   const handleCellChange = (id: string, field: 'diameter' | 'qty' | 'length', val: string) => {
-    if (field === 'diameter' && isFiltered) return;
+    if (field === 'diameter') {
+      if (isFiltered) return;
+      const digitsOnly = val.replace(/\D/g, '').slice(0, 2);
+      const updated = rows.map(r => (r.id === id ? { ...r, diameter: digitsOnly } : r));
+      onChangeRows(updated);
+      return;
+    }
     const updated = rows.map(r => (r.id === id ? { ...r, [field]: val } : r));
     onChangeRows(updated);
-    if (field === 'diameter' && val !== '') {
+  };
+
+  const handleDiaFocus = (
+    e: React.FocusEvent<HTMLInputElement>,
+    id: string,
+    currentVal: string
+  ) => {
+    if (isFiltered) return;
+    document.body.classList.add('keyboard-input-open');
+    cellPreviousValuesRef.current[`${id}_diameter`] = currentVal;
+    setFocusedDiaRowId(id);
+    const target = e.currentTarget;
+    try {
+      target.select();
+    } catch {}
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === target) {
+        try {
+          target.select();
+        } catch {}
+      }
+    });
+  };
+
+  const commitDiameterValue = (
+    id: string,
+    rawVal: string,
+    skipDuplicateCheck = false
+  ): boolean => {
+    const trimmed = rawVal.replace(/\D/g, '').trim();
+    const prevVal = cellPreviousValuesRef.current[`${id}_diameter`] || '';
+
+    if (trimmed === '') {
+      cellPreviousValuesRef.current[`${id}_diameter`] = '';
+      const current = rows.find(r => r.id === id);
+      if (current && current.diameter !== '') {
+        onChangeRows(rows.map(r => (r.id === id ? { ...r, diameter: '' } : r)));
+      }
+      return true;
+    }
+
+    const value = inputNumber(trimmed);
+    if (!validDiameter(value)) {
+      const updated = rows.map(r => (r.id === id ? { ...r, diameter: prevVal } : r));
+      onChangeRows(updated);
+      onToast('Diametro non valido (pari da 6 a 40 mm)');
+      return false;
+    }
+
+    const normalized = String(value);
+    cellPreviousValuesRef.current[`${id}_diameter`] = normalized;
+    const updated = rows.map(r => (r.id === id ? { ...r, diameter: normalized } : r));
+    onChangeRows(updated);
+    if (!skipDuplicateCheck) {
       checkDuplicates(id, updated);
     }
+    return true;
+  };
+
+  const handleDiaBlur = (id: string, rawVal: string) => {
+    setFocusedDiaRowId(prev => (prev === id ? null : prev));
+    setTimeout(() => {
+      if (!document.activeElement || document.activeElement.tagName !== 'INPUT') {
+        document.body.classList.remove('keyboard-input-open');
+      }
+    }, 150);
+
+    if (skipDiaBlurCheckRef.current === id) {
+      skipDiaBlurCheckRef.current = null;
+      return;
+    }
+
+    commitDiameterValue(id, rawVal);
   };
 
   const handleCellFocus = (
@@ -379,42 +456,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     const updated = rows.map(r => (r.id === id ? { ...r, [field]: normalized } : r));
     onChangeRows(updated);
     checkDuplicates(id, updated);
-  };
-
-  const handleCellPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const text = e.clipboardData?.getData('text/plain') || '';
-    if (text.includes('\t') || text.includes('\n')) {
-      e.preventDefault();
-      setPasteInitialText(text);
-      setPasteModalOpen(true);
-    }
-  };
-
-  const handleImportPastedRows = (pastedRows: MasterRow[], mode: 'append' | 'replace') => {
-    if (mode === 'replace') {
-      onChangeRows(pastedRows);
-      onToast(`${pastedRows.length} righe importate`);
-      return;
-    }
-
-    const nonBlankExisting = rows.filter(r => !isBlankMaster(r)).map(r => ({ ...r }));
-    for (const incoming of pastedRows) {
-      const existing = nonBlankExisting.find(
-        r =>
-          inputNumber(r.diameter) === inputNumber(incoming.diameter) &&
-          inputNumber(r.length) === inputNumber(incoming.length) &&
-          (inputNumber(r.qty) || 0) > 0
-      );
-      if (existing) {
-        const nextQty = (inputNumber(existing.qty) || 0) + (inputNumber(incoming.qty) || 0);
-        existing.qty = String(Math.min(10000, nextQty));
-      } else {
-        nonBlankExisting.push({ ...incoming, id: newId() });
-      }
-    }
-
-    onChangeRows(nonBlankExisting.length > 0 ? nonBlankExisting : [blankMaster()]);
-    onToast(`${pastedRows.length} righe accodate`);
   };
 
   const handleConfirmMergeDuplicate = () => {
@@ -501,6 +542,14 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     lastEnterTimestampRef.current = now;
 
     if (field === 'diameter') {
+      const currentRow = effectiveRows[rowIndex];
+      const isValid = commitDiameterValue(rowId, currentRow?.diameter ?? '');
+      if (!isValid) {
+        focusFieldSync(rowId, 'diameter');
+        return;
+      }
+      skipDiaBlurCheckRef.current = rowId;
+      setFocusedDiaRowId(null);
       focusFieldSync(rowId, 'qty');
       return;
     }
@@ -510,18 +559,22 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       return;
     }
 
-    // field === 'length': passa in modo sincrono a 'qty' della riga successiva
-    // per mantenere aperta la tastiera numerica su smartphone senza interruzioni.
+    // field === 'length': passa in modo sincrono alla riga successiva
+    // mantenendo sempre aperta la tastiera numerica su smartphone.
     if (rowIndex < effectiveRows.length - 1) {
       const nextRow = effectiveRows[rowIndex + 1];
-      const targetField: 'diameter' | 'qty' =
-        isFiltered || validDiameter(inputNumber(nextRow.diameter)) ? 'qty' : 'diameter';
+      const targetField: 'diameter' | 'qty' = isFiltered ? 'qty' : 'diameter';
+      if (targetField === 'diameter') {
+        flushSync(() => {
+          setFocusedDiaRowId(nextRow.id);
+        });
+      }
       focusFieldSync(nextRow.id, targetField, true);
       return;
     }
 
-    // Ultima riga: crea una nuova riga ereditando il diametro corrente/precedente
-    // e sposta subito il focus su 'qty' con flushSync per non far sparire la tastiera.
+    // Ultima riga: crea una nuova riga ereditando il diametro precedente
+    // e lascia il focus su Diametro selezionato (pronto per conferma o modifica).
     const currentRow = effectiveRows[rowIndex];
     const inheritedDiameter = getDefaultDiameterForNewRow(currentRow);
     const newRow = blankMaster();
@@ -529,11 +582,14 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       newRow.diameter = inheritedDiameter;
     }
 
+    const targetField: 'diameter' | 'qty' = isFiltered ? 'qty' : 'diameter';
     flushSync(() => {
       onChangeRows([...rows, newRow]);
+      if (targetField === 'diameter') {
+        setFocusedDiaRowId(newRow.id);
+      }
     });
 
-    const targetField: 'diameter' | 'qty' = inheritedDiameter ? 'qty' : 'diameter';
     focusFieldSync(newRow.id, targetField, true);
   };
 
@@ -636,7 +692,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     setIsSelectionMode(false);
   };
 
-  // Gestione swipe verso sinistra sulla riga per eliminazione rapida su smartphone
+  // Gestione swipe verso destra sulla riga per eliminazione rapida su smartphone
   const handleRowTouchStart = (e: React.TouchEvent<HTMLTableRowElement>, rowId: string) => {
     if (isSelectionMode || e.touches.length !== 1) return;
     const touch = e.touches[0];
@@ -663,15 +719,25 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         setSwipingRow(null);
         return;
       }
-      if (dx < -14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
         st.isHorizontal = true;
       }
     }
 
     if (st.isHorizontal) {
-      const clamped = Math.max(-110, Math.min(0, dx));
+      const clamped = Math.max(0, Math.min(116, dx));
       st.deltaX = clamped;
-      setSwipingRow({ rowId, offset: clamped });
+      const trEl = e.currentTarget;
+      const wrapEl = tableWrapRef.current;
+      let top = trEl.offsetTop;
+      let height = trEl.offsetHeight;
+      if (wrapEl) {
+        const wrapRect = wrapEl.getBoundingClientRect();
+        const trRect = trEl.getBoundingClientRect();
+        top = trRect.top - wrapRect.top;
+        height = trRect.height;
+      }
+      setSwipingRow({ rowId, offset: clamped, top, height });
     }
   };
 
@@ -683,7 +749,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       return;
     }
 
-    if (st.isHorizontal && st.deltaX <= SWIPE_DELETE_THRESHOLD) {
+    if (st.isHorizontal && st.deltaX >= SWIPE_DELETE_THRESHOLD) {
       setSwipingRow(null);
       handleDeleteRowIds(new Set([rowId]));
     } else {
@@ -758,7 +824,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       id={`page-${kind}`}
       data-section={sectionKind}
     >
-      {/* Testata sezione: Titolo + Info a sx, Azioni dati (Incolla, Importa XLS, Esporta XLS) a dx */}
+      {/* Testata sezione: Titolo + Info a sx, Azioni dati (Importa XLS, Esporta XLS) a dx */}
       <div className="section-head">
         <div className="section-title-with-info">
           <h2>{title}</h2>
@@ -769,24 +835,11 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           <button
             className="tool-btn"
             type="button"
-            onClick={() => {
-              setPasteInitialText('');
-              setPasteModalOpen(true);
-            }}
-            title="Incolla righe da Excel o Appunti"
-            aria-label="Incolla da Excel"
-          >
-            <ClipboardPasteIcon size={18} />
-            <span className="tool-btn-label">Incolla</span>
-          </button>
-          <button
-            className="tool-btn"
-            type="button"
             onClick={handleImportClick}
             title="Importa file Excel (.xlsx)"
             aria-label="Importa da Excel"
           >
-            <OfficeExcelImportIcon size={18} />
+            <OfficeExcelImportIcon size={24} />
             <span className="tool-btn-label">Importa</span>
           </button>
           <button
@@ -796,7 +849,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Esporta file Excel (.xlsx)"
             aria-label="Esporta in Excel"
           >
-            <OfficeExcelExportIcon size={18} />
+            <OfficeExcelExportIcon size={24} />
             <span className="tool-btn-label">Esporta</span>
           </button>
           <input
@@ -841,7 +894,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           <div className="kpi-value">
             {fmt(statsWeight)} <span className="kpi-unit">kg</span>
           </div>
-          <div className="kpi-meta">Acciaio B450C · 7.850 kg/m³</div>
+          <div className="kpi-meta">Acciaio B450C</div>
         </div>
       </div>
 
@@ -885,44 +938,54 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
       {/* Pannello Tabella Dati */}
       <div className="panel master-panel">
-        <div className="panel-head">
-          <div className="panel-head-left">
+        <div className="panel-head master-panel-head">
+          <div className="panel-head-top-row">
             <h3>{kind === 'stockDetail' ? 'Elenco Giacenza' : 'Elenco Richiesta'}</h3>
+
+            <div className="panel-head-actions">
+              <button
+                className="panel-action-btn sort-action-btn"
+                type="button"
+                onClick={onOpenSort}
+                title={`Ordina ${kind === 'stockDetail' ? 'Giacenza' : 'Richiesta'}`}
+                aria-label="Ordina tabella"
+              >
+                <OfficeSortAZIcon size={17} />
+                <span>Ordina</span>
+              </button>
+
+              <button
+                className={`panel-action-btn delete-mode-btn delete-mode-icon-only ${
+                  isSelectionMode ? 'is-active' : ''
+                }`.trim()}
+                type="button"
+                onClick={handleToggleSelectionMode}
+                title={
+                  isSelectionMode
+                    ? 'Chiudi modalità eliminazione'
+                    : 'Seleziona uno, più o tutti i record da eliminare'
+                }
+                aria-label={isSelectionMode ? 'Esci da elimina righe' : 'Elimina righe'}
+                aria-pressed={isSelectionMode}
+              >
+                {isSelectionMode ? (
+                  <span className="delete-mode-close-x" aria-hidden="true">
+                    ×
+                  </span>
+                ) : (
+                  <OfficeTrashIcon size={19} />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="panel-head-filter-row">
             <DiameterFilter
               rows={rows}
               selectedDiameter={selectedDiameter}
               onSelectDiameter={setSelectedDiameter}
               id={`diameter-filter-${kind}`}
             />
-          </div>
-
-          <div className="panel-head-actions">
-            <button
-              className="panel-action-btn sort-action-btn"
-              type="button"
-              onClick={onOpenSort}
-              title={`Ordina ${kind === 'stockDetail' ? 'Giacenza' : 'Richiesta'}`}
-              aria-label="Ordina tabella"
-            >
-              <OfficeSortAZIcon size={17} />
-              <span>Ordina</span>
-            </button>
-
-            <button
-              className={`panel-action-btn delete-mode-btn ${isSelectionMode ? 'is-active' : ''}`.trim()}
-              type="button"
-              onClick={handleToggleSelectionMode}
-              title={
-                isSelectionMode
-                  ? 'Chiudi modalità eliminazione'
-                  : 'Seleziona uno, più o tutti i record da eliminare'
-              }
-              aria-label={isSelectionMode ? 'Esci da elimina righe' : 'Elimina righe'}
-              aria-pressed={isSelectionMode}
-            >
-              <OfficeTrashIcon size={16} />
-              <span>{isSelectionMode ? 'Chiudi' : 'Elimina'}</span>
-            </button>
           </div>
         </div>
 
@@ -967,7 +1030,29 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         )}
 
         <div className="panel-body">
-          <div className="table-wrap">
+          <div className="table-wrap master-table-wrap" ref={tableWrapRef}>
+            {swipingRow && swipingRow.offset > 2 && (
+              <div
+                className={`row-swipe-underlay ${
+                  swipingRow.offset >= SWIPE_DELETE_THRESHOLD ? 'is-armed' : ''
+                }`.trim()}
+                style={{ top: `${swipingRow.top}px`, height: `${swipingRow.height}px` }}
+                aria-hidden="true"
+              >
+                <span className="row-swipe-underlay-icon">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
+                    <path
+                      d="M9 3.5h6M4.5 6.5h15M6.5 6.5l1 12.5a1.8 1.8 0 0 0 1.8 1.6h5.4a1.8 1.8 0 0 0 1.8-1.6l1-12.5M10 10.5v6M14 10.5v6"
+                      stroke="#FFFFFF"
+                      strokeWidth="2.1"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </span>
+              </div>
+            )}
+
             <table
               className={`data-table master-table ${isSelectionMode ? 'is-selecting' : ''}`.trim()}
             >
@@ -1028,7 +1113,13 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                   const isRowSelected = isSelectionMode && selectedRowIds.has(r.id);
                   const isSwiping = swipingRow?.rowId === r.id;
                   const swipeOffset = isSwiping ? swipingRow.offset : 0;
-                  const isSwipeReady = swipeOffset <= SWIPE_DELETE_THRESHOLD;
+                  const isSwipeReady = swipeOffset >= SWIPE_DELETE_THRESHOLD;
+                  const isDiaFocused = focusedDiaRowId === r.id;
+                  const diaDisplayValue = isDiaFocused
+                    ? r.diameter
+                    : r.diameter
+                    ? `Ø ${r.diameter}`
+                    : '';
 
                   return (
                     <tr
@@ -1065,30 +1156,34 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                         </td>
                       )}
                       <td>
-                        <div className="dia-select-wrap">
-                          <select
-                            className={`cell-select ${isFiltered ? 'cell-input-readonly' : ''}`.trim()}
-                            data-row-id={r.id}
-                            data-field="diameter"
-                            aria-label={`Diametro riga ${i + 1}`}
-                            value={r.diameter}
-                            disabled={isFiltered}
-                            title={
-                              isFiltered
-                                ? `Diametro bloccato sul filtro Ø ${selectedDiameter} mm`
-                                : 'Seleziona diametro (6–40 mm)'
-                            }
-                            onChange={e => handleCellChange(r.id, 'diameter', e.target.value)}
-                            onKeyDown={e => handleKeyDown(e, i, 'diameter', r.id)}
-                          >
-                            <option value="">Ø</option>
-                            {VALID_DIAMETERS.map(dia => (
-                              <option key={dia} value={String(dia)}>
-                                Ø {dia}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        <input
+                          className={`cell-input cell-dia-input ${
+                            isFiltered ? 'cell-input-readonly' : ''
+                          }`.trim()}
+                          type="text"
+                          inputMode="numeric"
+                          enterKeyHint="next"
+                          data-row-id={r.id}
+                          data-field="diameter"
+                          aria-label={`Diametro riga ${i + 1}`}
+                          value={diaDisplayValue}
+                          placeholder="Ø"
+                          readOnly={isFiltered}
+                          tabIndex={isFiltered ? -1 : 0}
+                          autoComplete="off"
+                          autoCorrect="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          title={
+                            isFiltered
+                              ? `Diametro bloccato sul filtro Ø ${selectedDiameter} mm`
+                              : 'Inserisci diametro pari (6–40 mm)'
+                          }
+                          onFocus={e => handleDiaFocus(e, r.id, r.diameter)}
+                          onChange={e => handleCellChange(r.id, 'diameter', e.target.value)}
+                          onBlur={e => handleDiaBlur(r.id, e.target.value)}
+                          onKeyDown={e => handleKeyDown(e, i, 'diameter', r.id)}
+                        />
                       </td>
                       <td>
                         <input
@@ -1112,7 +1207,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           onChange={e => handleCellChange(r.id, 'qty', e.target.value)}
                           onBlur={e => handleCellBlur(r.id, 'qty', e.target.value)}
                           onKeyDown={e => handleKeyDown(e, i, 'qty', r.id)}
-                          onPaste={handleCellPaste}
                         />
                       </td>
                       <td>
@@ -1137,7 +1231,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           onChange={e => handleCellChange(r.id, 'length', e.target.value)}
                           onBlur={e => handleCellBlur(r.id, 'length', e.target.value)}
                           onKeyDown={e => handleKeyDown(e, i, 'length', r.id)}
-                          onPaste={handleCellPaste}
                         />
                       </td>
                       <td className="weight-cell">
@@ -1147,22 +1240,22 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                   );
                 })}
               </tbody>
+              <tfoot ref={bottomActionsRef}>
+                <tr className="add-row-footer-row">
+                  <td colSpan={isSelectionMode ? 5 : 4}>
+                    <button
+                      type="button"
+                      className="add-row-footer-btn"
+                      onClick={handleAddRow}
+                      aria-label="Aggiungi nuova riga"
+                    >
+                      <OfficeAddCircleIcon size={18} />
+                      <span>Aggiungi nuova riga</span>
+                    </button>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
-          </div>
-
-          {/* Pulsante Aggiungi riga (mantenuto sempre nella visualizzazione attiva) */}
-          <div className="table-bottom-actions" ref={bottomActionsRef}>
-            <span className="table-swipe-hint">
-              Su smartphone scorri a sinistra su una riga o usa <strong>Elimina</strong>
-            </span>
-            <button
-              className="btn primary small add-row-btn"
-              type="button"
-              onClick={handleAddRow}
-            >
-              <OfficeAddCircleIcon size={17} />
-              <span>Aggiungi riga</span>
-            </button>
           </div>
 
           <div className="table-keyboard-bottom-spacer" aria-hidden="true" />
@@ -1193,15 +1286,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           </button>
         </div>
       )}
-
-      {/* Modale Incolla da Excel */}
-      <PasteModal
-        isOpen={pasteModalOpen}
-        label={title}
-        initialText={pasteInitialText}
-        onClose={() => setPasteModalOpen(false)}
-        onImportRows={handleImportPastedRows}
-      />
 
       {/* Modale Svuota Tabella */}
       <ConfirmModal

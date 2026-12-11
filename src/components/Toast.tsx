@@ -9,9 +9,15 @@ interface SwipeDismissState {
     onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
     onPointerUp: (e: React.PointerEvent<HTMLDivElement>) => void;
     onPointerCancel: (e: React.PointerEvent<HTMLDivElement>) => void;
+    onTouchStart: (e: React.TouchEvent<HTMLDivElement>) => void;
+    onTouchMove: (e: React.TouchEvent<HTMLDivElement>) => void;
+    onTouchEnd: (e: React.TouchEvent<HTMLDivElement>) => void;
+    onTouchCancel: () => void;
   };
   style: React.CSSProperties;
 }
+
+const DISMISS_THRESHOLD_PX = 45;
 
 export function useSwipeRightDismiss(
   activeKey: unknown,
@@ -20,8 +26,11 @@ export function useSwipeRightDismiss(
   const [offsetX, setOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
+
   const startXRef = useRef<number | null>(null);
+  const lastDxRef = useRef<number>(0);
   const pointerIdRef = useRef<number | null>(null);
+  const usingTouchRef = useRef<boolean>(false);
   const dismissTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -29,7 +38,9 @@ export function useSwipeRightDismiss(
     setIsDragging(false);
     setIsDismissing(false);
     startXRef.current = null;
+    lastDxRef.current = 0;
     pointerIdRef.current = null;
+    usingTouchRef.current = false;
     if (dismissTimerRef.current) {
       window.clearTimeout(dismissTimerRef.current);
       dismissTimerRef.current = null;
@@ -44,11 +55,60 @@ export function useSwipeRightDismiss(
     };
   }, []);
 
+  const commitFinish = (dx: number) => {
+    setIsDragging(false);
+    startXRef.current = null;
+    lastDxRef.current = 0;
+
+    if (dx >= DISMISS_THRESHOLD_PX && onDismiss) {
+      setIsDismissing(true);
+      setOffsetX(Math.max(window.innerWidth || 400, 360));
+      dismissTimerRef.current = window.setTimeout(() => {
+        onDismiss();
+      }, 170);
+    } else {
+      setOffsetX(0);
+    }
+  };
+
+  // Touch events dedicati su smartphone (evitano interruzioni pointercancel)
+  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!onDismiss || isDismissing || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button')) return;
+    usingTouchRef.current = true;
+    startXRef.current = e.touches[0].clientX;
+    lastDxRef.current = 0;
+    setIsDragging(true);
+  };
+
+  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!usingTouchRef.current || startXRef.current === null || e.touches.length !== 1) return;
+    const dx = Math.max(0, e.touches[0].clientX - startXRef.current);
+    lastDxRef.current = dx;
+    setOffsetX(dx);
+  };
+
+  const onTouchEnd = () => {
+    if (!usingTouchRef.current) return;
+    usingTouchRef.current = false;
+    commitFinish(lastDxRef.current);
+  };
+
+  const onTouchCancel = () => {
+    if (!usingTouchRef.current) return;
+    usingTouchRef.current = false;
+    commitFinish(lastDxRef.current);
+  };
+
+  // Pointer events per desktop / mouse drag
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || usingTouchRef.current) return;
     if (!onDismiss || isDismissing) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest('button')) return;
     startXRef.current = e.clientX;
+    lastDxRef.current = 0;
     pointerIdRef.current = e.pointerId;
     setIsDragging(true);
     try {
@@ -57,40 +117,32 @@ export function useSwipeRightDismiss(
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || usingTouchRef.current) return;
     if (!isDragging || startXRef.current === null) return;
     const dx = Math.max(0, e.clientX - startXRef.current);
+    lastDxRef.current = dx;
     setOffsetX(dx);
   };
 
-  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+  const finishPointerDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch' || usingTouchRef.current) return;
     if (!isDragging) return;
-    setIsDragging(false);
     if (pointerIdRef.current !== null) {
       try {
         e.currentTarget.releasePointerCapture(pointerIdRef.current);
       } catch (_) {}
     }
     pointerIdRef.current = null;
-    const dx = startXRef.current !== null ? Math.max(0, e.clientX - startXRef.current) : offsetX;
-    startXRef.current = null;
-
-    if (dx > 60 && onDismiss) {
-      setIsDismissing(true);
-      setOffsetX(Math.max(window.innerWidth || 400, 360));
-      dismissTimerRef.current = window.setTimeout(() => {
-        onDismiss();
-      }, 180);
-    } else {
-      setOffsetX(0);
-    }
+    const dx = startXRef.current !== null ? Math.max(0, e.clientX - startXRef.current) : lastDxRef.current;
+    commitFinish(dx);
   };
 
   const style: React.CSSProperties =
     isDragging || isDismissing || offsetX > 0
       ? {
           transform: `translate(calc(-50% + ${offsetX}px), 0)`,
-          opacity: isDismissing ? 0 : Math.max(0.18, 1 - offsetX / 220),
-          transition: isDragging ? 'none' : 'transform 0.18s ease-out, opacity 0.18s ease-out',
+          opacity: isDismissing ? 0 : Math.max(0.18, 1 - offsetX / 200),
+          transition: isDragging ? 'none' : 'transform 0.17s ease-out, opacity 0.17s ease-out',
           animation: 'none',
         }
       : {};
@@ -102,8 +154,12 @@ export function useSwipeRightDismiss(
     handlers: {
       onPointerDown,
       onPointerMove,
-      onPointerUp: finishDrag,
-      onPointerCancel: finishDrag,
+      onPointerUp: finishPointerDrag,
+      onPointerCancel: finishPointerDrag,
+      onTouchStart,
+      onTouchMove,
+      onTouchEnd,
+      onTouchCancel,
     },
     style,
   };
@@ -129,4 +185,3 @@ export const Toast: React.FC<ToastProps> = ({ message, onDismiss }) => {
     </div>
   );
 };
-
