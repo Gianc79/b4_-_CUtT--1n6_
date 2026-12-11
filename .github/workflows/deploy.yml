@@ -30,9 +30,7 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: |
-          npm install
-          npm install @capacitor/core@^6.0.0 @capacitor/app@^6.0.0 @capacitor/status-bar@^6.0.0 @capacitor/keyboard@^6.0.0
+        run: npm install
 
       - name: Build production applet
         run: npm run build
