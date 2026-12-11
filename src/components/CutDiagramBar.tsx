@@ -1,5 +1,6 @@
 import React from 'react';
 import { fmt, intFmt } from '../utils/math';
+import { OfficeScissorsVerticalIcon } from './OfficeIcons';
 
 interface CutDiagramBarProps {
   barId?: number;
@@ -159,12 +160,8 @@ export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
           >
             <div className="cut-marker-line-v3" />
             <div className="cut-marker-scissors-vertical" aria-hidden="true">
-              {/* Forbice con lame orientate verso l'alto verso la linea di taglio */}
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                <g transform="rotate(-90 12 12)">
-                  <path d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm0 12c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm9.5-8c0-.55.45-1 1-1s1 .45 1 1-.45 1-1 1-1-.45-1-1zm3.5-9h-3l-4.34 4.34 2.12 2.12L22 4.41V3h-3z" />
-                </g>
-              </svg>
+              {/* Forbice multi-colore Fluent con lame orientate verso l'alto verso la linea di taglio */}
+              <OfficeScissorsVerticalIcon size={20} />
             </div>
             <span className="cut-marker-label-v3">{cp.meters} m</span>
           </div>
