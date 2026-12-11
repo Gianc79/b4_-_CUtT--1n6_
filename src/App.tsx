@@ -24,13 +24,8 @@ import { HelpView } from './components/HelpView';
 import { SortDialog } from './components/SortDialog';
 import { Toast } from './components/Toast';
 import { ScrollToTop } from './components/ScrollToTop';
-import { Capacitor, PluginListenerHandle } from '@capacitor/core';
-import { App as CapacitorApp } from '@capacitor/app';
-import { StatusBar } from '@capacitor/status-bar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
-import { OfficePlayOptimizeIcon } from './components/OfficeIcons';
-import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => loadState());
@@ -62,8 +57,6 @@ export const App: React.FC = () => {
   const [showLandscapeBottomNav, setShowLandscapeBottomNav] = useState<boolean>(false);
   const landscapeHideTimerRef = useRef<number | null>(null);
   const lastScrollYRef = useRef<number>(0);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const { keyboardHeight } = useKeyboardScroll(scrollContainerRef);
 
   const toastTimerRef = useRef<number | null>(null);
 
@@ -88,78 +81,6 @@ export const App: React.FC = () => {
   useEffect(() => {
     saveState(state);
   }, [state]);
-
-  // Modalità schermo intero immersiva su piattaforma nativa Capacitor (Android)
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-
-    let isDisposed = false;
-    let appStateHandle: PluginListenerHandle | null = null;
-
-    const enableImmersiveFullscreen = async () => {
-      if (Capacitor.isPluginAvailable('StatusBar')) {
-        try {
-          await StatusBar.setOverlaysWebView({ overlay: true });
-        } catch {
-          // Ignora se non supportato
-        }
-        try {
-          await StatusBar.hide();
-        } catch {
-          // Ignora se non supportato
-        }
-      }
-
-      try {
-        const androidFullScreen = (window as any).AndroidFullScreen;
-        if (typeof androidFullScreen?.immersiveMode === 'function') {
-          androidFullScreen.immersiveMode();
-        } else if (
-          !document.fullscreenElement &&
-          typeof document.documentElement.requestFullscreen === 'function'
-        ) {
-          await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-        }
-      } catch {
-        // Su alcuni WebView requestFullscreen richiede un gesto utente
-      }
-    };
-
-    const handleFirstUserGesture = () => {
-      void enableImmersiveFullscreen();
-    };
-
-    void enableImmersiveFullscreen();
-    window.addEventListener('pointerdown', handleFirstUserGesture, { once: true, passive: true });
-
-    const setupResumeListener = async () => {
-      if (!Capacitor.isPluginAvailable('App')) return;
-      try {
-        const handle = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
-          if (isActive) {
-            void enableImmersiveFullscreen();
-          }
-        });
-        if (isDisposed) {
-          void handle.remove();
-        } else {
-          appStateHandle = handle;
-        }
-      } catch {
-        // Ignora errori listener
-      }
-    };
-
-    void setupResumeListener();
-
-    return () => {
-      isDisposed = true;
-      window.removeEventListener('pointerdown', handleFirstUserGesture);
-      if (appStateHandle) {
-        void appStateHandle.remove();
-      }
-    };
-  }, []);
 
   // Listener orientamento smartphone
   useEffect(() => {
@@ -190,8 +111,6 @@ export const App: React.FC = () => {
   // Gestione scorrimento e ricomparsa/scomparsa automatica/manuale in Landscape
   useEffect(() => {
     if (!isLandscapeMobile) return;
-    const scrollEl = scrollContainerRef.current;
-    if (!scrollEl) return;
 
     const resetAutoHideTimer = () => {
       if (landscapeHideTimerRef.current) {
@@ -204,8 +123,8 @@ export const App: React.FC = () => {
     };
 
     const handleScroll = () => {
-      const currentScrollY = scrollEl.scrollTop;
-      const maxScrollY = scrollEl.scrollHeight - scrollEl.clientHeight;
+      const currentScrollY = window.scrollY || document.documentElement.scrollTop;
+      const maxScrollY = document.documentElement.scrollHeight - window.innerHeight;
       const scrollDiff = currentScrollY - lastScrollYRef.current;
 
       // Utente scrolla in cima (entro 35px dalla vetta)
@@ -230,9 +149,9 @@ export const App: React.FC = () => {
       lastScrollYRef.current = currentScrollY;
     };
 
-    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
-      scrollEl.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('scroll', handleScroll);
       if (landscapeHideTimerRef.current) {
         window.clearTimeout(landscapeHideTimerRef.current);
       }
@@ -241,9 +160,7 @@ export const App: React.FC = () => {
 
   const handleTabChange = (tab: TabType) => {
     setActiveTab(tab);
-    if (scrollContainerRef.current) {
-      animateScrollTop(scrollContainerRef.current, 0, 420);
-    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   // Modifica righe Giacenza e Richiesta
@@ -633,26 +550,17 @@ export const App: React.FC = () => {
     setPendingXlsImport(null);
   };
 
-  const handleExitApp = async () => {
+  const handleConfirmExit = () => {
     saveState(state);
-    setShowExitModal(false);
-    if (Capacitor.isNativePlatform()) {
-      try {
-        await CapacitorApp.exitApp();
-        return;
-      } catch {
-        // Fallback browser/legacy
-      }
-    }
+    window.close();
     if (typeof (navigator as any).app?.exitApp === 'function') {
       (navigator as any).app.exitApp();
-      return;
     }
-    window.close();
+    setShowExitModal(false);
   };
 
   return (
-    <div className="app-layout-wrapper h-svh overflow-hidden flex flex-col">
+    <div className="app-layout-wrapper">
       <TopBar
         className={
           isLandscapeMobile
@@ -669,13 +577,8 @@ export const App: React.FC = () => {
         onRequestExit={() => setShowExitModal(true)}
       />
 
-      <div
-        ref={scrollContainerRef}
-        className="app-scroll-area overflow-y-auto"
-        style={keyboardHeight > 0 ? { paddingBottom: `${keyboardHeight}px` } : undefined}
-      >
-        <div className="shell app-shell-content">
-          <main>
+      <div className="shell app-shell-content">
+        <main>
           {activeTab === 'stock' && (
             <MasterTable
               kind="stockDetail"
@@ -735,8 +638,7 @@ export const App: React.FC = () => {
                   className="btn primary split-optimize-cta"
                   onClick={handleOptimize}
                 >
-                  <OfficePlayOptimizeIcon size={18} />
-                  <span>Esegui ottimizzazione</span>
+                  ▶ Esegui ottimizzazione
                 </button>
               </div>
 
@@ -807,11 +709,10 @@ export const App: React.FC = () => {
         <div className="footer-note">
           TAGLIO BARRE C.A. · v. 1.47 · Dati memorizzati localmente nel browser · Progettato per PC e smartphone
         </div>
-        </div>
       </div>
 
       {/* 5) Freccina flottante "torna in alto" (SpesaSuMisura style) */}
-      <ScrollToTop scrollContainerRef={scrollContainerRef} />
+      <ScrollToTop />
 
       {/* 1) Barra inferiore flottante con sfondo blu e icone ingrandite senza badge */}
       <BottomNav
@@ -888,7 +789,7 @@ export const App: React.FC = () => {
       <ExitConfirmModal
         isOpen={showExitModal}
         onCancel={() => setShowExitModal(false)}
-        onConfirm={handleExitApp}
+        onConfirm={handleConfirmExit}
       />
 
       <Toast message={toastMessage} onDismiss={dismissToast} />

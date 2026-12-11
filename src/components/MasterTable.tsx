@@ -11,14 +11,7 @@ import {
 } from '../utils/math';
 import { DiameterFilter } from './DiameterFilter';
 import { ConfirmModal } from './ConfirmModal';
-import {
-  OfficeExcelImportIcon,
-  OfficeExcelExportIcon,
-  OfficeSortAZIcon,
-  OfficeTrashIcon,
-  OfficeAddCircleIcon,
-  OfficeUndoIcon,
-} from './OfficeIcons';
+import { ExcelImportIcon, ExcelExportIcon, SortTableIcon } from './ExcelIcons';
 import { InfoTooltip } from './InfoTooltip';
 import { useSwipeRightDismiss } from './Toast';
 
@@ -103,23 +96,17 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     handleDismissDeletedToast
   );
 
-  // Assistente allo scorrimento stabile: su smartphone lascia gestire l'animazione dolce a useKeyboardScroll
+  // Assistente allo scorrimento stabile: interviene SOLO se la cella è realmente fuori dall'area visibile
   const scrollElementIntoWorkArea = (el: HTMLElement) => {
     if (!el) return;
-    const isCoarsePointer =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(pointer: coarse)').matches;
-    if (isCoarsePointer || window.innerWidth < 768) {
-      return;
-    }
-
     const rect = el.getBoundingClientRect();
     const vh = window.innerHeight || document.documentElement.clientHeight;
+    // Margine superiore per TopBar (65px) e margine inferiore per tastiera smartphone (35% vh)
     const topSafe = 65;
-    const bottomSafe = vh * 0.25;
+    const bottomSafe = vh * 0.38;
 
     // Se la cella è già comodamente visibile nell'area utile, NON effettuare alcuno scroll
-    if (rect.top >= topSafe && rect.bottom <= vh - bottomSafe) {
+    if (rect.top >= topSafe && rect.bottom <= (vh - bottomSafe)) {
       return;
     }
 
@@ -519,7 +506,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Importa da Excel (.xlsx)"
             aria-label="Importa da Excel"
           >
-            <OfficeExcelImportIcon size={26} />
+            <ExcelImportIcon size={26} />
           </button>
           <button
             className="xls-action-icon-btn"
@@ -528,7 +515,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Esporta in Excel (.xlsx)"
             aria-label="Esporta in Excel"
           >
-            <OfficeExcelExportIcon size={26} />
+            <ExcelExportIcon size={26} />
           </button>
           <input
             ref={fileInputRef}
@@ -593,7 +580,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title={`Ordina ${kind === 'stockDetail' ? 'Giacenza' : 'Richiesta'}`}
             aria-label="Ordina tabella"
           >
-            <OfficeSortAZIcon size={36} />
+            <SortTableIcon size={38} />
           </button>
         </div>
 
@@ -640,7 +627,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           : 'Svuota tabella'
                       }
                     >
-                      <OfficeTrashIcon size={17} />
+                      ×
                     </button>
                   </th>
                 </tr>
@@ -752,7 +739,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           aria-label={`Elimina riga ${i + 1}`}
                           title="Elimina riga"
                         >
-                          <OfficeTrashIcon size={18} />
+                          ×
                         </button>
                       </td>
                     </tr>
@@ -768,8 +755,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
               type="button"
               onClick={handleAddRow}
             >
-              <OfficeAddCircleIcon size={17} />
-              <span>Aggiungi Riga</span>
+              ＋ Aggiungi Riga
             </button>
           </div>
 
@@ -795,8 +781,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             onClick={handleUndoDelete}
             title="Annulla eliminazione"
           >
-            <OfficeUndoIcon size={18} />
-            <span>Annulla</span>
+            <span className="undo-icon">↶</span> Annulla
           </button>
         </div>
       )}

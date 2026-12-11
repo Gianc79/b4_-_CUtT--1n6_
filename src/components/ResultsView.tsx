@@ -7,16 +7,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { ExportPlanModal } from './ExportPlanModal';
 import { exportDiagramsAsPng, exportDiagramsAsPdf } from '../utils/exportDiagramsImage';
 import { InfoTooltip } from './InfoTooltip';
-import {
-  OfficeExportPrintIcon,
-  OfficeUndoIcon,
-  OfficePlayOptimizeIcon,
-  OfficeOptimizeIcon,
-  OfficeStatusSuccessIcon,
-  OfficeStatusWarningIcon,
-  OfficeTableViewIcon,
-  OfficeDiagramViewIcon,
-} from './OfficeIcons';
+import { ExportPrintIcon } from './ExcelIcons';
 
 export interface SelectedStockItem {
   source: 'remaining' | 'scrap';
@@ -139,8 +130,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             onClick={onOptimize}
             aria-label="Esegui ottimizzazione"
           >
-            <OfficePlayOptimizeIcon size={18} />
-            <span className="optimize-btn-text-v128">Esegui ottimizzazione</span>
+            <span className="optimize-btn-text-v128">▶ Esegui ottimizzazione</span>
           </button>
           <button
             type="button"
@@ -150,7 +140,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             title={canUndoOptimize ? 'Annulla ultima ottimizzazione' : 'Nessuna ottimizzazione da annullare'}
             aria-label="Annulla ultima ottimizzazione"
           >
-            <OfficeUndoIcon size={26} />
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              style={{ display: 'block' }}
+            >
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
           </button>
         </div>
       </div>
@@ -158,17 +161,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       {!has && (
         <div id="resultsEmpty" className="panel empty-hero-panel">
           <div className="empty-hero-content">
-            <div className="empty-hero-icon" aria-hidden="true">
-              <OfficeOptimizeIcon size={44} />
-            </div>
+            <div className="empty-hero-icon">▥</div>
             <h3>Nessun risultato disponibile</h3>
             <p>
               Inserisci o verifica i dati nelle sezioni <strong>Giacenza</strong> e{' '}
               <strong>Richiesta</strong>, quindi premi il pulsante in alto per calcolare il Piano di Taglio.
             </p>
             <button className="btn primary optimize-pulse-btn-v128" type="button" onClick={onOptimize}>
-              <OfficePlayOptimizeIcon size={18} />
-              <span>Esegui ottimizzazione adesso</span>
+              ▶ Esegui ottimizzazione adesso
             </button>
           </div>
         </div>
@@ -233,13 +233,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           <div id="resultsContent">
             {/* Messaggio di stato */}
             <div className={`message-banner ${result.allFulfilled ? 'success' : 'warning'}`}>
-              <span className="banner-icon" aria-hidden="true">
-                {result.allFulfilled ? (
-                  <OfficeStatusSuccessIcon size={22} />
-                ) : (
-                  <OfficeStatusWarningIcon size={22} />
-                )}
-              </span>
+              <span className="banner-icon">{result.allFulfilled ? '✓' : '⚠'}</span>
               <div className="banner-text">
                 <strong>
                   {result.allFulfilled
@@ -315,7 +309,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     title="Esporta / Stampa il Piano di Taglio (PDF, Immagine, Excel)"
                     aria-label="Esporta o Stampa il Piano di Taglio"
                   >
-                    <OfficeExportPrintIcon size={26} />
+                    <ExportPrintIcon size={26} />
                   </button>
                 </div>
 
@@ -327,16 +321,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       className={`view-toggle-btn-v128 ${displayMode === 'table' ? 'active' : ''}`}
                       onClick={() => setDisplayMode('table')}
                     >
-                      <OfficeTableViewIcon size={17} />
-                      <span>Tabella Dati</span>
+                      ☰ Tabella Dati
                     </button>
                     <button
                       type="button"
                       className={`view-toggle-btn-v128 ${displayMode === 'visual' ? 'active' : ''}`}
                       onClick={() => setDisplayMode('visual')}
                     >
-                      <OfficeDiagramViewIcon size={17} />
-                      <span>Diagrammi Visivi</span>
+                      ✂ Diagrammi Visivi
                     </button>
                   </div>
                 </div>

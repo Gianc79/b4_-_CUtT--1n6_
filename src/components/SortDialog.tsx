@@ -1,10 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { SortLevel } from '../types';
-import {
-  OfficeSortDirectionIcon,
-  OfficeAddCircleIcon,
-  OfficeRemoveCircleIcon,
-} from './OfficeIcons';
 
 interface SortDialogProps {
   isOpen: boolean;
@@ -18,6 +13,39 @@ const SORT_FIELDS = [
   { value: 'qty' as const, label: 'Nr.' },
   { value: 'length' as const, label: 'Lunghezza' },
 ];
+
+/**
+ * Icona ordinamento fedele al file "Ordinamento crescente.jpg":
+ * Freccia rivolta verso il basso a sinistra e 4 barre orizzontali a destra.
+ */
+const SortBarsOrderIcon: React.FC<{ isAsc: boolean }> = ({ isAsc }) => {
+  return (
+    <svg viewBox="0 0 36 32" width="24" height="22" fill="none" style={{ display: 'block' }}>
+      <path
+        d="M7 4v20m0 0l-4-4.5M7 24l4-4.5"
+        stroke="#475569"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {isAsc ? (
+        <>
+          <rect x="15" y="4" width="7" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="10.5" width="11" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="17" width="15" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="23.5" width="19" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+        </>
+      ) : (
+        <>
+          <rect x="15" y="4" width="19" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="10.5" width="15" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="17" width="11" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+          <rect x="15" y="23.5" width="7" height="4" rx="1" fill="#38BDF8" stroke="#0284C7" strokeWidth="1" />
+        </>
+      )}
+    </svg>
+  );
+};
 
 export const SortDialog: React.FC<SortDialogProps> = ({
   isOpen,
@@ -130,14 +158,14 @@ export const SortDialog: React.FC<SortDialogProps> = ({
                     title={isAsc ? 'Ordinamento crescente' : 'Ordinamento decrescente'}
                     aria-label={isAsc ? 'Ordinamento crescente' : 'Ordinamento decrescente'}
                   >
-                    <OfficeSortDirectionIcon isAsc={isAsc} size={24} />
+                    <SortBarsOrderIcon isAsc={isAsc} />
                   </button>
                 </div>
               );
             })}
           </div>
 
-          {/* Tasti Aggiungi ed Elimina livello con icone Fluent + e - piene */}
+          {/* Tasti Aggiungi ed Elimina livello con icone + e - cerchiate (v. 1.46) */}
           <div className="sort-level-actions-group-v4">
             <button
               type="button"
@@ -145,7 +173,17 @@ export const SortDialog: React.FC<SortDialogProps> = ({
               onClick={handleAddLevel}
               disabled={levels.length >= SORT_FIELDS.length}
             >
-              <OfficeAddCircleIcon size={18} className="sort-level-circle-icon" />
+              <svg
+                className="sort-level-circle-icon sort-level-circle-add"
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M10 6.2v7.6M6.2 10h7.6" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+              </svg>
               <span>Aggiungi livello</span>
             </button>
             <button
@@ -154,7 +192,17 @@ export const SortDialog: React.FC<SortDialogProps> = ({
               onClick={handleRemoveLevel}
               disabled={levels.length <= 1}
             >
-              <OfficeRemoveCircleIcon size={18} className="sort-level-circle-icon" />
+              <svg
+                className="sort-level-circle-icon sort-level-circle-remove"
+                viewBox="0 0 20 20"
+                width="16"
+                height="16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="8.25" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M6.2 10h7.6" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+              </svg>
               <span>Elimina livello</span>
             </button>
           </div>

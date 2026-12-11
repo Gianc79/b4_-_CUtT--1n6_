@@ -1,5 +1,4 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { OfficeInfoIcon } from './OfficeIcons';
 
 interface InfoTooltipProps {
   content: React.ReactNode;
@@ -93,7 +92,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
         aria-expanded={open}
         title={label}
       >
-        <OfficeInfoIcon size={22} />
+        <span className="info-tooltip-glyph" aria-hidden="true">i</span>
       </button>
 
       {open && coords && (
