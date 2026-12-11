@@ -21,10 +21,10 @@ export const HelpView: React.FC = () => {
             <p>
               Seleziona il diametro tra i 18 valori commerciali ammessi (da Ø 6 a Ø 40 mm),
               inserisci il numero di barre/pezzi (1 – 10.000) e la lunghezza in centimetri
-              (1 – 1.200 cm). In <strong>Giacenza</strong> puoi usare i pulsanti rapidi{' '}
-              <strong>+ Barra 6 m</strong> e <strong>+ Barra 12 m</strong>; in{' '}
-              <strong>Richiesta</strong> una barra di verifica ti avvisa in tempo reale se la
-              Giacenza è sufficiente per ogni diametro.
+              (1 – 1.200 cm). Premendo <strong>Invio</strong> sulla lunghezza, la nuova riga
+              eredita il diametro e passa subito a <strong>Numero</strong> mantenendo attiva la
+              tastiera; in <strong>Richiesta</strong> una barra di verifica ti avvisa in tempo reale
+              se la Giacenza è sufficiente per ogni diametro.
             </p>
           </div>
         </div>

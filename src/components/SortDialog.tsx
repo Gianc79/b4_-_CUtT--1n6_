@@ -19,6 +19,31 @@ const SORT_FIELDS = [
   { value: 'length' as const, label: 'Lunghezza' },
 ];
 
+const QUICK_SORT_PRESETS: { label: string; levels: SortLevel[] }[] = [
+  {
+    label: 'Ø ↑ · Lunghezza ↓',
+    levels: [
+      { field: 'diameter', direction: 'asc' },
+      { field: 'length', direction: 'desc' },
+    ],
+  },
+  {
+    label: 'Ø ↓ · Lunghezza ↓',
+    levels: [
+      { field: 'diameter', direction: 'desc' },
+      { field: 'length', direction: 'desc' },
+    ],
+  },
+  {
+    label: 'Lunghezza ↓',
+    levels: [{ field: 'length', direction: 'desc' }],
+  },
+  {
+    label: 'Numero ↓',
+    levels: [{ field: 'qty', direction: 'desc' }],
+  },
+];
+
 export const SortDialog: React.FC<SortDialogProps> = ({
   isOpen,
   kind,
@@ -71,6 +96,11 @@ export const SortDialog: React.FC<SortDialogProps> = ({
     }
   };
 
+  const handleQuickPreset = (presetLevels: SortLevel[]) => {
+    onApplySort(presetLevels);
+    onClose();
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onApplySort(levels);
@@ -85,7 +115,33 @@ export const SortDialog: React.FC<SortDialogProps> = ({
             <h3 id="sort-dialog-title">
               {kind === 'stockDetail' ? 'Ordina Giacenza' : 'Ordina Richiesta'}
             </h3>
+            <button
+              type="button"
+              className="in-app-modal-close"
+              onClick={onClose}
+              aria-label="Chiudi finestra ordina"
+            >
+              ×
+            </button>
           </div>
+
+          <div className="sort-presets-section">
+            <div className="sort-section-caption">Ordinamento rapido</div>
+            <div className="sort-presets-grid">
+              {QUICK_SORT_PRESETS.map(preset => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="sort-preset-btn"
+                  onClick={() => handleQuickPreset(preset.levels)}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sort-divider-label">Personalizzato multi-livello</div>
 
           <div className="sort-levels-list">
             {levels.map((level, index) => {

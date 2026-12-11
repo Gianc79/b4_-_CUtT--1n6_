@@ -111,15 +111,25 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-hidden="true"
           />
           <div className="topbar-brand-text">
-            <h1 className="topbar-title">
-              <span>{APP_NAME}</span>
-              <span className="topbar-version">{APP_VERSION_LABEL}</span>
+            <h1 className="topbar-title" title={APP_NAME}>
+              {APP_NAME}
             </h1>
-            {projectName.trim() && (
-              <span className="topbar-project-tag" title={`Commessa: ${projectName.trim()}`}>
-                {projectName.trim()}
-              </span>
-            )}
+            <span
+              className="topbar-subtitle"
+              title={
+                projectName.trim()
+                  ? `${APP_VERSION_LABEL} · Commessa: ${projectName.trim()}`
+                  : APP_VERSION_LABEL
+              }
+            >
+              <span className="topbar-version">{APP_VERSION_LABEL}</span>
+              {projectName.trim() && (
+                <>
+                  <span className="topbar-subtitle-sep" aria-hidden="true">·</span>
+                  <span className="topbar-project-tag">{projectName.trim()}</span>
+                </>
+              )}
+            </span>
           </div>
         </div>
 

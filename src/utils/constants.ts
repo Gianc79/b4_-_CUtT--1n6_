@@ -1,5 +1,5 @@
 export const APP_NAME = 'TAGLIO BARRE C.A.';
-export const APP_VERSION = '2.00';
+export const APP_VERSION = '2.01';
 export const APP_VERSION_LABEL = `v. ${APP_VERSION}`;
 export const APP_TAGLINE = 'Gestione ottimizzata del Piano di Taglio';
 

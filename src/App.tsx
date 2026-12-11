@@ -707,7 +707,7 @@ export const App: React.FC = () => {
                   <>
                     Gestisci la Giacenza delle barre disponibili in magazzino.
                     <br />
-                    Puoi incollare righe da Excel, importare o esportare in .xlsx e usare i tasti rapidi 6 m / 12 m.
+                    Puoi incollare righe da Excel oppure importare ed esportare file .xlsx.
                   </>
                 }
                 rows={state.stockDetail}

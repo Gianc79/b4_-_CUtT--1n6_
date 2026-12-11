@@ -29,7 +29,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onTabChange('stock')}
         aria-label="Scheda Giacenza"
       >
-        <OfficeStockIcon size={20} />
+        <OfficeStockIcon size={22} />
         <span className="nav-item-label">Giacenza</span>
       </button>
 
@@ -39,7 +39,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onTabChange('demand')}
         aria-label="Scheda Richiesta"
       >
-        <OfficeDemandIcon size={20} />
+        <OfficeDemandIcon size={22} />
         <span className="nav-item-label">Richiesta</span>
       </button>
 
@@ -49,7 +49,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onTabChange('results')}
         aria-label="Scheda Ottimizza"
       >
-        <OfficeOptimizeIcon size={20} />
+        <OfficeOptimizeIcon size={22} />
         <span className="nav-item-label">Ottimizza</span>
       </button>
 
@@ -59,7 +59,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         onClick={() => onTabChange('help')}
         aria-label="Scheda Guida"
       >
-        <OfficeGuideIcon size={20} />
+        <OfficeGuideIcon size={22} />
         <span className="nav-item-label">Guida</span>
       </button>
     </nav>

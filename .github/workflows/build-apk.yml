@@ -37,17 +37,32 @@ jobs:
           cat << EOF > "$MAIN_ACT"
           $PKG_LINE
 
+          import android.os.Build;
           import android.os.Bundle;
+          import android.view.WindowManager;
+          import android.webkit.WebView;
+          import androidx.core.graphics.Insets;
+          import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private int lastTopInsetDp = 0;
+              private int lastBottomInsetDp = 0;
+
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode =
+                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
                   hideSystemBars();
+                  setupCutoutInsetBridge();
               }
 
               @Override
@@ -55,7 +70,34 @@ jobs:
                   super.onWindowFocusChanged(hasFocus);
                   if (hasFocus) {
                       hideSystemBars();
+                      pushInsetsToWebView();
                   }
+              }
+
+              private void setupCutoutInsetBridge() {
+                  ViewCompat.setOnApplyWindowInsetsListener(
+                      getWindow().getDecorView(),
+                      (view, insets) -> {
+                          Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+                          float density = getResources().getDisplayMetrics().density;
+                          lastTopInsetDp = Math.round(cutout.top / density);
+                          lastBottomInsetDp = Math.round(cutout.bottom / density);
+                          pushInsetsToWebView();
+                          return insets;
+                      }
+                  );
+                  ViewCompat.requestApplyInsets(getWindow().getDecorView());
+              }
+
+              private void pushInsetsToWebView() {
+                  if (getBridge() == null) return;
+                  WebView webView = getBridge().getWebView();
+                  if (webView == null) return;
+                  final String js =
+                      "document.documentElement.style.setProperty('--android-safe-top','" + lastTopInsetDp + "px');" +
+                      "document.documentElement.style.setProperty('--android-safe-bottom','" + lastBottomInsetDp + "px');";
+                  webView.post(() -> webView.evaluateJavascript(js, null));
+                  webView.postDelayed(() -> webView.evaluateJavascript(js, null), 600);
               }
 
               private void hideSystemBars() {
