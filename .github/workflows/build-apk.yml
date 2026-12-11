@@ -72,6 +72,53 @@ jobs:
           }
           EOF
           npx cap sync android
+      - name: Genera icone Android da public/icon-512.png
+        run: |
+          ICON_SRC=""
+          if [ -f "public/icon-512.png" ]; then
+            ICON_SRC="public/icon-512.png"
+          elif [ -f "public/icon.png" ]; then
+            ICON_SRC="public/icon.png"
+          elif [ -f "public/icon-192.png" ]; then
+            ICON_SRC="public/icon-192.png"
+          fi
+
+          if [ -n "$ICON_SRC" ]; then
+            echo "Generazione icone Android da $ICON_SRC..."
+            pip install pillow
+            python3 - << EOF
+          from PIL import Image
+          import os
+
+          src = Image.open("$ICON_SRC").convert("RGBA")
+          res_dir = "android/app/src/main/res"
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+
+          for folder, (legacy_size, fg_size) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+
+              legacy = src.resize((legacy_size, legacy_size), Image.LANCZOS)
+              legacy.save(os.path.join(out_dir, "ic_launcher.png"))
+              legacy.save(os.path.join(out_dir, "ic_launcher_round.png"))
+
+              fg_canvas = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
+              inner_size = int(fg_size * 0.68)
+              inner = src.resize((inner_size, inner_size), Image.LANCZOS)
+              offset = (fg_size - inner_size) // 2
+              fg_canvas.paste(inner, (offset, offset), inner)
+              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+          EOF
+          else
+            echo "Nessuna icona trovata in public/: uso icona predefinita."
+          fi    
 
       - name: Compila APK Android (Debug)
         run: |
