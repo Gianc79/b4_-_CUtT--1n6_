@@ -32,8 +32,10 @@ jobs:
       - name: Genera progetto Android e attiva schermo intero immersivo
         run: |
           npx cap add android
-          cat << 'EOF' > android/app/src/main/java/com/tagliobarre/app/MainActivity.java
-          package com.tagliobarre.app;
+          MAIN_ACT=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          PKG_LINE=$(grep "^package " "$MAIN_ACT")
+          cat << EOF > "$MAIN_ACT"
+          $PKG_LINE
 
           import android.os.Bundle;
           import androidx.core.view.WindowCompat;
