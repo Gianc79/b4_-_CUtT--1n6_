@@ -15,7 +15,7 @@ interface SortDialogProps {
 
 const SORT_FIELDS = [
   { value: 'diameter' as const, label: 'Diametro' },
-  { value: 'qty' as const, label: 'Nr.' },
+  { value: 'qty' as const, label: 'Numero' },
   { value: 'length' as const, label: 'Lunghezza' },
 ];
 
@@ -43,13 +43,16 @@ export const SortDialog: React.FC<SortDialogProps> = ({
 
   const handleFieldChange = (index: number, field: 'diameter' | 'qty' | 'length') => {
     const updated = [...levels];
-    updated[index].field = field;
+    updated[index] = { ...updated[index], field };
     setLevels(updated);
   };
 
   const handleToggleDirection = (index: number) => {
     const updated = [...levels];
-    updated[index].direction = updated[index].direction === 'asc' ? 'desc' : 'asc';
+    updated[index] = {
+      ...updated[index],
+      direction: updated[index].direction === 'asc' ? 'desc' : 'asc',
+    };
     setLevels(updated);
   };
 
@@ -75,24 +78,16 @@ export const SortDialog: React.FC<SortDialogProps> = ({
   };
 
   return (
-    <div className="in-app-modal-backdrop sort-dialog-backdrop">
-      <div
-        className="sort-dialog-card-v4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sort-dialog-title"
-        onClick={e => e.stopPropagation()}
-      >
+    <div className="in-app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="sort-dialog-title">
+      <div className="in-app-modal sort-dialog-card" onClick={e => e.stopPropagation()}>
         <form onSubmit={handleSubmit}>
-          {/* Titolo senza icona X di chiusura (v. 1.46) */}
-          <div className="sort-dialog-head-v4">
-            <h3 id="sort-dialog-title" className="sort-dialog-title-v4">
+          <div className="in-app-modal-head">
+            <h3 id="sort-dialog-title">
               {kind === 'stockDetail' ? 'Ordina Giacenza' : 'Ordina Richiesta'}
             </h3>
           </div>
 
-          {/* Lista livelli: casella select spostata più a sx vicino all'etichetta per visualizzare tutto il testo */}
-          <div className="sort-levels-list-v4">
+          <div className="sort-levels-list">
             {levels.map((level, index) => {
               const usedElsewhere = new Set(
                 levels.filter((_, i) => i !== index).map(l => l.field)
@@ -103,14 +98,13 @@ export const SortDialog: React.FC<SortDialogProps> = ({
               const isAsc = level.direction === 'asc';
 
               return (
-                <div key={index} className="sort-level-item-v4-compact">
-                  <span className="sort-item-label-compact">
-                    {index === 0 ? 'Ordina per:' : 'Quindi per:'}
+                <div key={index} className="sort-level-row">
+                  <span className="sort-level-label">
+                    {index === 0 ? 'Ordina per' : 'Quindi per'}
                   </span>
 
-                  {/* Casella allargata verso sx */}
                   <select
-                    className="sort-item-select-v4-expanded"
+                    className="sort-level-select"
                     value={level.field}
                     onChange={e => handleFieldChange(index, e.target.value as any)}
                     aria-label={`Campo ordinamento livello ${index + 1}`}
@@ -122,57 +116,48 @@ export const SortDialog: React.FC<SortDialogProps> = ({
                     ))}
                   </select>
 
-                  {/* Icona ordinamento fedele */}
                   <button
                     type="button"
-                    className="sort-item-bars-btn"
+                    className="btn ghost small sort-dir-btn"
                     onClick={() => handleToggleDirection(index)}
-                    title={isAsc ? 'Ordinamento crescente' : 'Ordinamento decrescente'}
+                    title={isAsc ? 'Crescente (clicca per invertire)' : 'Decrescente (clicca per invertire)'}
                     aria-label={isAsc ? 'Ordinamento crescente' : 'Ordinamento decrescente'}
                   >
-                    <OfficeSortDirectionIcon isAsc={isAsc} size={24} />
+                    <OfficeSortDirectionIcon isAsc={isAsc} size={17} />
+                    <span>{isAsc ? 'Cresc.' : 'Decr.'}</span>
                   </button>
                 </div>
               );
             })}
           </div>
 
-          {/* Tasti Aggiungi ed Elimina livello con icone Fluent + e - piene */}
-          <div className="sort-level-actions-group-v4">
+          <div className="sort-level-controls">
             <button
               type="button"
-              className="btn neutral sort-level-btn-compact"
+              className="btn ghost small"
               onClick={handleAddLevel}
               disabled={levels.length >= SORT_FIELDS.length}
             >
-              <OfficeAddCircleIcon size={18} className="sort-level-circle-icon" />
+              <OfficeAddCircleIcon size={16} />
               <span>Aggiungi livello</span>
             </button>
             <button
               type="button"
-              className="btn neutral sort-level-btn-compact"
+              className="btn ghost small"
               onClick={handleRemoveLevel}
               disabled={levels.length <= 1}
             >
-              <OfficeRemoveCircleIcon size={18} className="sort-level-circle-icon" />
-              <span>Elimina livello</span>
+              <OfficeRemoveCircleIcon size={16} />
+              <span>Rimuovi livello</span>
             </button>
           </div>
 
-          {/* Azioni finali Annulla e Ordina distanziate */}
-          <div className="sort-dialog-bottom-actions-v4">
-            <button
-              type="button"
-              className="btn neutral sort-bottom-btn-wide"
-              onClick={onClose}
-            >
+          <div className="in-app-modal-actions">
+            <button type="button" className="btn neutral modal-btn-half" onClick={onClose}>
               Annulla
             </button>
-            <button
-              type="submit"
-              className="btn primary sort-bottom-btn-wide"
-            >
-              Ordina
+            <button type="submit" className="btn primary modal-btn-half">
+              Applica ordine
             </button>
           </div>
         </form>

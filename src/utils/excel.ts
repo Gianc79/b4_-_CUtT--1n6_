@@ -13,6 +13,7 @@ import {
 } from './math';
 import { buildOperationalPlan } from './optimizer';
 import { download, saveWithPicker } from './storage';
+import { buildExportFileName } from './constants';
 
 export function parseExcelNumber(value: unknown, field = 'number'): number | null {
   const normalizeIntegerNoise = (num: number | null) =>
@@ -82,6 +83,97 @@ export function excelHeaderMap(header: any[]): { diameter: number; qty: number; 
   return { diameter, qty, length };
 }
 
+/**
+ * Analizza testo copiato da Excel / Google Fogli / CSV (separato da tab, punto e virgola o spazi)
+ * e restituisce le righe MasterRow aggregate per (diametro, lunghezza).
+ */
+export function parseClipboardRows(text: string): MasterRow[] {
+  const rawLines = text
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  if (!rawLines.length) {
+    throw new Error('Gli appunti non contengono righe da importare.');
+  }
+
+  const splitLine = (line: string): string[] => {
+    if (line.includes('\t')) return line.split('\t').map(c => c.trim());
+    if (line.includes(';')) return line.split(';').map(c => c.trim());
+    if (line.includes(',')) {
+      const parts = line.split(',').map(c => c.trim());
+      if (parts.length >= 3) return parts;
+    }
+    return line.split(/\s+/).map(c => c.trim());
+  };
+
+  const matrix = rawLines.map(splitLine);
+  let start = 0;
+  let map = { diameter: 0, qty: 1, length: 2 };
+
+  const headerCandidate = excelHeaderMap(matrix[0]);
+  if (headerCandidate.diameter >= 0 && headerCandidate.qty >= 0 && headerCandidate.length >= 0) {
+    map = headerCandidate;
+    start = 1;
+  } else if (
+    headerCandidate.diameter >= 0 ||
+    headerCandidate.qty >= 0 ||
+    headerCandidate.length >= 0
+  ) {
+    start = 1;
+  }
+
+  const output: MasterRow[] = [];
+  const groupedIndexByKey = new Map<string, number>();
+
+  for (let i = start; i < matrix.length; i++) {
+    const cells = matrix[i];
+    if (cells.length < 3) {
+      throw new Error(
+        `Riga ${i + 1}: sono richieste almeno 3 colonne (Diametro [mm], Numero [nr], Lunghezza [cm]).`
+      );
+    }
+    const cleanDiaCell = String(cells[map.diameter] ?? '').replace(/[Øø]/g, '').replace(/mm/gi, '').trim();
+    const cleanLenCell = String(cells[map.length] ?? '').replace(/cm/gi, '').trim();
+
+    const d = parseExcelNumber(cleanDiaCell, 'diameter');
+    const q = parseExcelNumber(cells[map.qty], 'qty');
+    const l = parseExcelNumber(cleanLenCell, 'length');
+
+    if (
+      !validDiameter(d) ||
+      !Number.isInteger(q) ||
+      q! < 1 ||
+      q! > 10000 ||
+      !Number.isInteger(l) ||
+      l! < 1 ||
+      l! > 1200
+    ) {
+      throw new Error(
+        `Errore alla riga ${i + 1}: il Diametro deve essere pari tra 6 e 40 mm, il Numero intero da 1 a 10.000 e la Lunghezza intera da 1 a 1.200 cm.`
+      );
+    }
+
+    const key = `${d}_${l}`;
+    const existingIndex = groupedIndexByKey.get(key);
+    if (existingIndex !== undefined) {
+      const existing = output[existingIndex];
+      existing.qty = String((inputNumber(existing.qty) || 0) + q!);
+    } else {
+      groupedIndexByKey.set(key, output.length);
+      output.push({ id: newId(), diameter: String(d), qty: String(q), length: String(l) });
+    }
+  }
+
+  if (!output.length) {
+    throw new Error('Nessun record valido trovato nei dati incollati.');
+  }
+
+  return output;
+}
+
 export async function parseMasterXls(file: File): Promise<MasterRow[]> {
   const bytes = await file.arrayBuffer();
   const workbook = XLSX.read(bytes, { type: 'array', cellDates: false });
@@ -144,7 +236,6 @@ export async function parseMasterXls(file: File): Promise<MasterRow[]> {
       );
     }
 
-    // Raggruppa i records con lo stesso diametro e la stessa lunghezza sommando le relative quantità
     const key = `${d}_${l}`;
     const existingIndex = groupedIndexByKey.get(key);
     if (existingIndex !== undefined) {
@@ -164,7 +255,8 @@ export async function parseMasterXls(file: File): Promise<MasterRow[]> {
 export async function exportMasterXls(
   rowsData: MasterRow[],
   labelName: 'giacenza' | 'richiesta',
-  onToast: (msg: string) => void
+  onToast: (msg: string) => void,
+  projectName?: string
 ) {
   try {
     const rows: (string | number)[][] = [['Diametro [mm]', 'Nr.', 'L [cm]']];
@@ -188,10 +280,11 @@ export async function exportMasterXls(
     XLSX.utils.book_append_sheet(workbook, worksheet, labelName === 'giacenza' ? 'Giacenza' : 'Richiesta');
     const content = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const fileName = buildExportFileName(labelName, 'xlsx', projectName);
 
     try {
       const result = await saveWithPicker({
-        name: `${labelName}.xlsx`,
+        name: fileName,
         content,
         type: mime,
         description: `Esportazione Excel ${labelName}`,
@@ -204,22 +297,22 @@ export async function exportMasterXls(
       }
     } catch (e: any) {
       if (e && e.name === 'AbortError') return;
-      alert('Non è stato possibile aprire la finestra di salvataggio. Il file Excel verrà scaricato con il metodo standard.');
     }
 
-    download(`${labelName}.xlsx`, content, mime);
+    download(fileName, content, mime);
     onToast(`${labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'} esportata`);
   } catch (e: any) {
-    alert(`Impossibile esportare il file Excel: ${e.message || 'errore nella creazione del file.'}`);
+    onToast(`Errore esportazione Excel: ${e?.message || 'impossibile creare il file'}`);
   }
 }
 
 export async function exportPlanXls(
   result: OptimizationResult | null,
-  onToast: (msg: string) => void
+  onToast: (msg: string) => void,
+  projectName?: string
 ) {
   if (!result) {
-    alert('Non è disponibile alcun piano da esportare.');
+    onToast('Nessun piano disponibile da esportare');
     return;
   }
   try {
@@ -256,17 +349,13 @@ export async function exportPlanXls(
       throw new Error('Il Piano di taglio non contiene operazioni da esportare.');
     }
 
-    // Esporta unicamente i records senza riga dei totali (richiesta v. 1.38/1.39)
     const worksheet = XLSX.utils.aoa_to_sheet(rows);
-
-    // Larghezza uniforme per tutte le colonne con formattazione testo a capo
     worksheet['!cols'] = headers.map(() => ({ wch: 13 }));
     worksheet['!rows'] = [
       { hpt: 32 },
       ...operations.map(() => ({ hpt: 20 })),
     ];
 
-    // Formattazione celle (testo a capo per intestazioni e formati numerici)
     for (let c = 0; c < headers.length; c++) {
       const headerCell = worksheet[XLSX.utils.encode_cell({ r: 0, c })];
       if (headerCell) {
@@ -279,34 +368,34 @@ export async function exportPlanXls(
 
     const dataRowCount = operations.length;
     for (let r = 1; r <= dataRowCount; r++) {
-      // ID (col 0), Ø (col 1), N. barre (col 2)
       for (const c of [0, 1, 2]) {
         const cell = worksheet[XLSX.utils.encode_cell({ r, c })];
         if (cell) cell.z = '0';
       }
-      // Barra (col 3), Recupero (col 4), Scarto (col 5)
       for (const c of [3, 4, 5]) {
         const cell = worksheet[XLSX.utils.encode_cell({ r, c })];
         if (cell) cell.z = '0.00';
       }
-      // Tagli (col 6 .. 6 + cuts.length - 1)
       for (let i = 0; i < cuts.length; i++) {
         const cell = worksheet[XLSX.utils.encode_cell({ r, c: 6 + i })];
         if (cell) cell.z = '0';
       }
-      // Peso (col 6 + cuts.length)
       const pesoCell = worksheet[XLSX.utils.encode_cell({ r, c: 6 + cuts.length })];
       if (pesoCell) pesoCell.z = '0.00';
     }
 
     const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Piano di taglio');
+    const sheetTitle = projectName?.trim()
+      ? `Piano ${projectName.trim()}`.slice(0, 31)
+      : 'Piano di taglio';
+    XLSX.utils.book_append_sheet(workbook, worksheet, sheetTitle);
     const content = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const fileName = buildExportFileName('piano-taglio', 'xlsx', projectName);
 
     try {
       const saveRes = await saveWithPicker({
-        name: 'piano-taglio-v1.42.xlsx',
+        name: fileName,
         content,
         type: mime,
         description: 'Piano di taglio Excel',
@@ -319,12 +408,11 @@ export async function exportPlanXls(
       }
     } catch (e: any) {
       if (e && e.name === 'AbortError') return;
-      alert('La finestra di salvataggio non è riuscita; il file Excel verrà scaricato con il metodo standard.');
     }
 
-    download('piano-taglio-v1.42.xlsx', content, mime);
+    download(fileName, content, mime);
     onToast('Piano esportato in Excel');
   } catch (e: any) {
-    alert(`Impossibile esportare il Piano di taglio: ${e.message || 'errore nella creazione del file Excel.'}`);
+    onToast(`Errore esportazione piano: ${e?.message || 'impossibile creare il file'}`);
   }
 }

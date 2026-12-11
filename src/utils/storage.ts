@@ -1,9 +1,29 @@
-import { AppState, MasterRow } from '../types';
+import { AppState, MasterRow, ThemeMode } from '../types';
 import { blankMaster, newId, normalizeFieldValue, valNumber } from './math';
 import { normalizeResultRows } from './optimizer';
+import { buildExportFileName } from './constants';
 
 export const STORE_KEY = 'barreCA.app.v1';
+export const THEME_KEY = 'barreCA.theme.v2';
 export const SCHEMA_VERSION = 4;
+
+export function loadTheme(): ThemeMode {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === 'dark' || stored === 'light') return stored;
+  } catch {
+    // ignore storage access errors
+  }
+  return 'light';
+}
+
+export function saveTheme(theme: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // ignore storage access errors
+  }
+}
 
 function oldLengthInMeters(row: Record<string, unknown>): number {
   const segs = ['l1', 'l2', 'l3', 'l4', 'l5', 'l6']
@@ -41,7 +61,14 @@ function migrateOldState(d: Record<string, unknown>): AppState {
 
   const stock = Array.isArray(d.stockDetail) && d.stockDetail.length ? convertMaster(d.stockDetail) : convertQuick(d.quickStock);
   const demand = Array.isArray(d.demandDetail) && d.demandDetail.length ? convertMaster(d.demandDetail) : convertQuick(d.quickDemand);
-  return { schemaVersion: SCHEMA_VERSION, stockDetail: stock, demandDetail: demand, result: null };
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    projectName: '',
+    stockDetail: stock,
+    demandDetail: demand,
+    result: null,
+    completedOperationKeys: [],
+  };
 }
 
 function migrateV2State(d: Record<string, unknown>): AppState {
@@ -57,9 +84,11 @@ function migrateV2State(d: Record<string, unknown>): AppState {
   const dia = Number((d.result as Record<string, unknown>)?.diameter) || Number(d.diameter);
   return {
     schemaVersion: SCHEMA_VERSION,
+    projectName: typeof d.projectName === 'string' ? d.projectName : '',
     stockDetail: masterRows(d.stockDetail),
     demandDetail: masterRows(d.demandDetail),
     result: normalizeResultRows(d.result as any, dia),
+    completedOperationKeys: [],
   };
 }
 
@@ -75,18 +104,24 @@ export function normalizeNewState(d: any): AppState {
 
   return {
     schemaVersion: SCHEMA_VERSION,
+    projectName: typeof d.projectName === 'string' ? d.projectName.slice(0, 120) : '',
     stockDetail: rows(d.stockDetail, master),
     demandDetail: rows(d.demandDetail, master),
     result: normalizeResultRows(d.result as any, null),
+    completedOperationKeys: Array.isArray(d.completedOperationKeys)
+      ? d.completedOperationKeys.filter((x: unknown): x is string => typeof x === 'string')
+      : [],
   };
 }
 
 export function defaults(): AppState {
   return {
     schemaVersion: SCHEMA_VERSION,
+    projectName: '',
     stockDetail: [blankMaster()],
     demandDetail: [blankMaster()],
     result: null,
+    completedOperationKeys: [],
   };
 }
 
@@ -245,12 +280,13 @@ export async function saveWithPicker({
 
 export async function saveAsAppFile(state: AppState, onToast: (msg: string) => void) {
   const content = appFileContent(state);
+  const fileName = buildExportFileName('taglio-barre-ca', 'json', state.projectName);
   try {
     const result = await saveWithPicker({
-      name: 'ottimizzazione-barre-ca-v1.25.json',
+      name: fileName,
       content,
       type: 'application/json;charset=utf-8',
-      description: 'Dati OTTIMIZZAZIONE BARRE C.A.',
+      description: 'Dati TAGLIO BARRE C.A.',
       extension: '.json',
     });
     if (result.cancelled) return;
@@ -259,10 +295,10 @@ export async function saveAsAppFile(state: AppState, onToast: (msg: string) => v
       onToast('File salvato');
       return;
     }
-  } catch (e: any) {
-    alert('Il salvataggio tramite finestra non è riuscito. Provo a scaricare il file: ' + e.message);
+  } catch {
+    // Fallback automatico al download diretto
   }
-  download('ottimizzazione-barre-ca-v1.25.json', content, 'application/json;charset=utf-8');
+  download(fileName, content, 'application/json;charset=utf-8');
   onToast('File salvato');
 }
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import { fmt, intFmt } from '../utils/math';
-import { OfficeScissorsVerticalIcon } from './OfficeIcons';
+import { CheckIcon, OfficeScissorsVerticalIcon } from './OfficeIcons';
 
 interface CutDiagramBarProps {
   barId?: number;
@@ -12,6 +12,8 @@ interface CutDiagramBarProps {
   cutCount: number;
   recoveryUnits: number; // in cm
   scrapUnits: number; // in cm
+  isCompleted?: boolean;
+  onToggleCompleted?: () => void;
 }
 
 export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
@@ -24,17 +26,19 @@ export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
   cutCount,
   recoveryUnits,
   scrapUnits,
+  isCompleted = false,
+  onToggleCompleted,
 }) => {
   const totalLength = Math.max(1, barUnits);
 
-  // Calcolo punti di taglio effettivi lungo la barra (in cm e in percentuale)
-  const cutPoints: Array<{ cm: number; meters: string; pct: number }> = [];
+  // Calcolo punti di taglio lungo la barra (in cm e in percentuale)
+  const rawCutPoints: Array<{ cm: number; meters: string; pct: number }> = [];
   let accumCm = 0;
 
   for (let i = 1; i <= cutCount; i++) {
     accumCm += cutLength;
     if (accumCm < totalLength) {
-      cutPoints.push({
+      rawCutPoints.push({
         cm: accumCm,
         meters: fmt(accumCm / 100),
         pct: (accumCm / totalLength) * 100,
@@ -42,17 +46,23 @@ export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
     }
   }
 
-  // Se c'è recupero prima dello sfrido, il punto di separazione tra recupero e sfrido è un taglio
   if (recoveryUnits > 0 && accumCm + recoveryUnits < totalLength) {
     const recEndCm = accumCm + recoveryUnits;
-    cutPoints.push({
+    rawCutPoints.push({
       cm: recEndCm,
       meters: fmt(recEndCm / 100),
       pct: (recEndCm / totalLength) * 100,
     });
   }
 
-  // Singoli pezzi di taglio
+  // Gestione anti-sovrapposizione quote: mostra etichetta solo se distanziata almeno 8%
+  let lastVisiblePct = -100;
+  const cutPoints = rawCutPoints.map(cp => {
+    const showLabel = cp.pct - lastVisiblePct >= 8.5 && cp.pct >= 4 && cp.pct <= 96;
+    if (showLabel) lastVisiblePct = cp.pct;
+    return { ...cp, showLabel };
+  });
+
   const pieces = Array.from({ length: cutCount }, (_, idx) => ({
     id: idx,
     pct: (cutLength / totalLength) * 100,
@@ -60,113 +70,144 @@ export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
   }));
 
   const recoveryPct = (recoveryUnits / totalLength) * 100;
-  const scrapPct = Math.max(0, 100 - ((cutLength * cutCount + recoveryUnits) / totalLength) * 100);
+  const scrapPct = Math.max(
+    0,
+    100 - ((cutLength * cutCount + recoveryUnits) / totalLength) * 100
+  );
 
   return (
-    <div className="cut-diagram-card-3d">
-      {/* Numero delle barre posizionato nell'angolo in alto a destra come v1.29 */}
-      <div
-        className="diagram-card-barcount-badge"
-        title={`${barCount} ${barCount === 1 ? 'barra' : 'barre'}`}
-      >
-        <span className="badge-count-num">{intFmt(barCount)}</span>
-      </div>
+    <div className={`cut-diagram-card ${isCompleted ? 'is-completed' : ''}`.trim()}>
+      <div className="cut-diagram-head">
+        <div className="cut-diagram-meta">
+          {onToggleCompleted && (
+            <button
+              type="button"
+              className={`cut-check-btn ${isCompleted ? 'checked' : ''}`}
+              onClick={onToggleCompleted}
+              aria-pressed={isCompleted}
+              aria-label={
+                isCompleted
+                  ? `Segna barra ID ${barId ?? 1} come da tagliare`
+                  : `Segna barra ID ${barId ?? 1} come tagliata`
+              }
+              title={isCompleted ? 'Taglio completato (clicca per annullare)' : 'Segna come tagliato'}
+            >
+              {isCompleted && <CheckIcon size={14} />}
+            </button>
+          )}
 
-      {/* Header con ID puro a sx, Diametro e Lunghezza barra (identico a v1.29) */}
-      <div className="cut-diagram-header-v3">
-        <div className="cut-badges-group-v3">
-          {/* ID con prefisso ID n: verde per standard, azzurro per recupero */}
-          <div
-            className={`dia-badge-id-v132 ${isRecovery ? 'recovery' : 'origin'}`}
-            title={isRecovery ? `Barra da recupero della barra ${barId}` : `Barra originaria ${barId}`}
+          <span
+            className={`diagram-id-tag ${isRecovery ? 'is-recovery' : 'is-origin'}`}
+            title={
+              isRecovery
+                ? `Barra da recupero della barra ${barId}`
+                : `Barra originaria ${barId}`
+            }
           >
             ID {barId ?? 1}
-          </div>
+          </span>
 
-          {/* Riquadro Diametro */}
-          <div className="dia-badge-box-v3">
-            Ø {diameter} mm
-          </div>
-
-          {/* Riquadro Lunghezza barra */}
-          <div className="bar-length-badge-box-v3">
+          <div className="diagram-specs">
+            <span className="diagram-spec-strong">Ø {diameter} mm</span>
+            <span className="meta-sep" aria-hidden="true">·</span>
             <span>Barra {fmt(barUnits / 100)} m</span>
+            {isRecovery && (
+              <>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span className="diagram-spec-recovery">da recupero</span>
+              </>
+            )}
           </div>
         </div>
 
-        {/* Indicazioni riassuntive sopra la barra (solo in metri #,## m) */}
-        <div className="cut-diagram-summary-v3">
-          <span className="summary-indicator-v3 tag-cut-3d">
-            Taglio: {cutCount > 1 ? `${cutCount}× ` : ''}{fmt(cutLength / 100)} m
-          </span>
-          {recoveryUnits > 0 && (
-            <span className="summary-indicator-v3 tag-rec-3d">
-              Recupero: {fmt(recoveryUnits / 100)} m
+        <div className="cut-diagram-right">
+          <div className="cut-diagram-legend-inline">
+            <span className="cut-summary-cut">
+              Taglio {cutCount > 1 ? `${cutCount}× ` : ''}
+              {fmt(cutLength / 100)} m
             </span>
-          )}
-          {scrapUnits > 0 && (
-            <span className="summary-indicator-v3 tag-scrap-3d">
-              Sfrido: {fmt(scrapUnits / 100)} m
-            </span>
-          )}
+            {recoveryUnits > 0 && (
+              <>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span className="cut-summary-rec">Rec. {fmt(recoveryUnits / 100)} m</span>
+              </>
+            )}
+            {scrapUnits > 0 && (
+              <>
+                <span className="meta-sep" aria-hidden="true">·</span>
+                <span className="cut-summary-scrap">Sfrido {fmt(scrapUnits / 100)} m</span>
+              </>
+            )}
+          </div>
+
+          <div
+            className="diagram-barcount-tag"
+            title={`${barCount} ${barCount === 1 ? 'barra' : 'barre'} con questo schema`}
+          >
+            ×{intFmt(barCount)}
+          </div>
         </div>
       </div>
 
-      {/* Barra con spigoli retti (border-radius: 0) ed EFFETTO 3D lucido/metallico */}
-      <div className="cut-bar-container-3d">
-        {/* Pezzi di taglio (Verde 3D con riflesso e separatori marcati) */}
+      {/* Barra tecnica segmentata ad angoli retti (coerente 1:1 con export PNG/PDF) */}
+      <div className="cut-bar-track" role="img" aria-label={`Barra Ø ${diameter} mm da ${fmt(barUnits / 100)} metri`}>
         {pieces.map(piece => (
           <div
             key={piece.id}
-            className="cut-segment-3d seg-cut-3d"
+            className="cut-seg seg-cut"
             style={{ width: `${piece.pct}%` }}
             title={`Taglio: ${piece.meters} m`}
           >
-            <span className="seg-label-3d">{piece.meters} m</span>
+            {piece.pct >= 7 && <span className="cut-seg-label">{piece.meters} m</span>}
           </div>
         ))}
 
-        {/* Recupero (Blu 3D) */}
         {recoveryUnits > 0 && (
           <div
-            className="cut-segment-3d seg-recovery-3d"
+            className="cut-seg seg-recovery"
             style={{ width: `${recoveryPct}%` }}
             title={`Recupero: ${fmt(recoveryUnits / 100)} m`}
           >
-            <span className="seg-label-3d">{fmt(recoveryUnits / 100)} m</span>
+            {recoveryPct >= 8 && (
+              <span className="cut-seg-label">{fmt(recoveryUnits / 100)} m</span>
+            )}
           </div>
         )}
 
-        {/* Sfrido (Rosso 3D) */}
         {scrapUnits > 0 && (
           <div
-            className="cut-segment-3d seg-scrap-3d"
+            className="cut-seg seg-scrap"
             style={{ width: `${scrapPct}%` }}
             title={`Sfrido: ${fmt(scrapUnits / 100)} m`}
           >
-            <span className="seg-label-3d">{fmt(scrapUnits / 100)} m</span>
+            {scrapPct >= 7 && <span className="cut-seg-label">{fmt(scrapUnits / 100)} m</span>}
           </div>
         )}
       </div>
 
-      {/* Forbici orientate rigorosamente in VERTICALE sotto alla barra per ogni taglio */}
-      <div className="cut-markers-track-v3">
-        {cutPoints.map((cp, idx) => (
-          <div
-            key={idx}
-            className="cut-marker-item-v3"
-            style={{ left: `${cp.pct}%` }}
-            title={`Punto di taglio a ${cp.meters} m`}
-          >
-            <div className="cut-marker-line-v3" />
-            <div className="cut-marker-scissors-vertical" aria-hidden="true">
-              {/* Forbice multi-colore Fluent con lame orientate verso l'alto verso la linea di taglio */}
-              <OfficeScissorsVerticalIcon size={20} />
+      {/* Tacche e quote di taglio */}
+      {cutPoints.length > 0 && (
+        <div className="cut-markers-track">
+          {cutPoints.map((cp, idx) => (
+            <div
+              key={idx}
+              className="cut-marker-item"
+              style={{ left: `${cp.pct}%` }}
+              title={`Punto di taglio a ${cp.meters} m`}
+            >
+              <div className="cut-marker-tick" />
+              {cp.showLabel && (
+                <>
+                  <span className="cut-marker-icon" aria-hidden="true">
+                    <OfficeScissorsVerticalIcon size={13} />
+                  </span>
+                  <span className="cut-marker-label">{cp.meters} m</span>
+                </>
+              )}
             </div>
-            <span className="cut-marker-label-v3">{cp.meters} m</span>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { AppState, MasterRow, SortLevel } from './types';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { AppState, MasterRow, SortLevel, ThemeMode } from './types';
 import {
   blankMaster,
   inputNumber,
@@ -7,13 +7,16 @@ import {
   newId,
   validDiameter,
 } from './utils/math';
+import { APP_NAME, APP_VERSION_LABEL } from './utils/constants';
 import { normalizeResultRows, runOptimization } from './utils/optimizer';
 import {
   loadState,
+  loadTheme,
   normalizeNewState,
   saveAsAppFile,
   saveCurrentFile,
   saveState,
+  saveTheme,
 } from './utils/storage';
 import { exportMasterXls, exportPlanXls, parseMasterXls } from './utils/excel';
 import { TabType, TopBar } from './components/TopBar';
@@ -34,7 +37,7 @@ import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => loadState());
-  // 4) Schermata principale dell'app è "Giacenza"
+  const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [activeTab, setActiveTab] = useState<TabType>('stock');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [importErrorModal, setImportErrorModal] = useState<{ title: string; message: string } | null>(null);
@@ -49,14 +52,14 @@ export const App: React.FC = () => {
     stockDetail: MasterRow[];
     demandDetail: MasterRow[];
     result: any;
+    completedOperationKeys: string[];
   } | null>(null);
   const [sortKind, setSortKind] = useState<'stockDetail' | 'demandDetail' | null>(null);
   const [showExitModal, setShowExitModal] = useState<boolean>(false);
-  // Conservazione persistente dei filtri diametri tra le sessioni e durante l'ottimizzazione
   const [stockFilterDiameter, setStockFilterDiameter] = useState<number | 'all'>('all');
   const [demandFilterDiameter, setDemandFilterDiameter] = useState<number | 'all'>('all');
 
-  // Modalità smartphone orizzontale (Landscape mobile): nascondi le 2 barre con comparsa a scroll
+  // Modalità smartphone orizzontale (Landscape mobile): auto-hide barre a scroll
   const [isLandscapeMobile, setIsLandscapeMobile] = useState<boolean>(false);
   const [showLandscapeTopBar, setShowLandscapeTopBar] = useState<boolean>(false);
   const [showLandscapeBottomNav, setShowLandscapeBottomNav] = useState<boolean>(false);
@@ -66,6 +69,25 @@ export const App: React.FC = () => {
   const { keyboardHeight } = useKeyboardScroll(scrollContainerRef);
 
   const toastTimerRef = useRef<number | null>(null);
+  const latestStateRef = useRef<AppState>(state);
+  latestStateRef.current = state;
+
+  // Applica e memorizza il tema Chiaro / Scuro
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    root.classList.toggle('dark', theme === 'dark');
+    saveTheme(theme);
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0b111b' : '#0f2942');
+    }
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const dismissToast = () => {
     if (toastTimerRef.current) {
@@ -82,12 +104,32 @@ export const App: React.FC = () => {
     setToastMessage(msg);
     toastTimerRef.current = window.setTimeout(() => {
       setToastMessage(null);
-    }, 4000);
+    }, 3600);
   };
 
+  // Salvataggio locale con debounce (300ms) + flush immediato su chiusura/cambio scheda
   useEffect(() => {
-    saveState(state);
+    const timer = window.setTimeout(() => {
+      saveState(state);
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [state]);
+
+  useEffect(() => {
+    const flushState = () => {
+      saveState(latestStateRef.current);
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushState();
+    };
+    window.addEventListener('beforeunload', flushState);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('beforeunload', flushState);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      flushState();
+    };
+  }, []);
 
   // Modalità schermo intero immersiva su piattaforma nativa Capacitor (Android)
   useEffect(() => {
@@ -100,14 +142,10 @@ export const App: React.FC = () => {
       if (Capacitor.isPluginAvailable('StatusBar')) {
         try {
           await StatusBar.setOverlaysWebView({ overlay: true });
-        } catch {
-          // Ignora se non supportato
-        }
+        } catch {}
         try {
           await StatusBar.hide();
-        } catch {
-          // Ignora se non supportato
-        }
+        } catch {}
       }
 
       try {
@@ -120,9 +158,7 @@ export const App: React.FC = () => {
         ) {
           await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
         }
-      } catch {
-        // Su alcuni WebView requestFullscreen richiede un gesto utente
-      }
+      } catch {}
     };
 
     const handleFirstUserGesture = () => {
@@ -145,9 +181,7 @@ export const App: React.FC = () => {
         } else {
           appStateHandle = handle;
         }
-      } catch {
-        // Ignora errori listener
-      }
+      } catch {}
     };
 
     void setupResumeListener();
@@ -187,7 +221,7 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Gestione scorrimento e ricomparsa/scomparsa automatica/manuale in Landscape
+  // Auto-hide barre in Landscape mobile
   useEffect(() => {
     if (!isLandscapeMobile) return;
     const scrollEl = scrollContainerRef.current;
@@ -208,20 +242,15 @@ export const App: React.FC = () => {
       const maxScrollY = scrollEl.scrollHeight - scrollEl.clientHeight;
       const scrollDiff = currentScrollY - lastScrollYRef.current;
 
-      // Utente scrolla in cima (entro 35px dalla vetta)
       if (currentScrollY <= 35) {
         setShowLandscapeTopBar(true);
         setShowLandscapeBottomNav(false);
         resetAutoHideTimer();
-      }
-      // Utente scrolla al fondo (entro 40px dalla fine)
-      else if (maxScrollY > 0 && currentScrollY >= maxScrollY - 40) {
+      } else if (maxScrollY > 0 && currentScrollY >= maxScrollY - 40) {
         setShowLandscapeBottomNav(true);
         setShowLandscapeTopBar(false);
         resetAutoHideTimer();
-      }
-      // Scomparsa manuale: scrollando verso l'interno della pagina
-      else if (scrollDiff > 8 && currentScrollY > 35) {
+      } else if (scrollDiff > 8 && currentScrollY > 35) {
         setShowLandscapeTopBar(false);
       } else if (scrollDiff < -8 && currentScrollY < maxScrollY - 40) {
         setShowLandscapeBottomNav(false);
@@ -239,14 +268,29 @@ export const App: React.FC = () => {
     };
   }, [isLandscapeMobile]);
 
+  const activeFilterDiameter: number | 'all' = useMemo(() => {
+    if (demandFilterDiameter !== 'all') return demandFilterDiameter;
+    if (stockFilterDiameter !== 'all') return stockFilterDiameter;
+    return 'all';
+  }, [demandFilterDiameter, stockFilterDiameter]);
+
+  const handleClearActiveFilter = () => {
+    setStockFilterDiameter('all');
+    setDemandFilterDiameter('all');
+    showToast('Filtro diametri rimosso');
+  };
+
   const handleTabChange = (tab: TabType) => {
     setActiveTab(tab);
     if (scrollContainerRef.current) {
-      animateScrollTop(scrollContainerRef.current, 0, 420);
+      animateScrollTop(scrollContainerRef.current, 0, 360);
     }
   };
 
-  // Modifica righe Giacenza e Richiesta
+  const handleProjectNameChange = (name: string) => {
+    setState(prev => ({ ...prev, projectName: name }));
+  };
+
   const handleStockChange = (newStock: MasterRow[]) => {
     setState(prev => ({ ...prev, stockDetail: newStock }));
     if (lastOptimizationSnapshot) {
@@ -261,7 +305,20 @@ export const App: React.FC = () => {
     }
   };
 
-  // Ordinamento multi-livello
+  const handleToggleOperationComplete = (opKey: string) => {
+    setState(prev => {
+      const current = prev.completedOperationKeys || [];
+      const exists = current.includes(opKey);
+      const next = exists ? current.filter(k => k !== opKey) : [...current, opKey];
+      return { ...prev, completedOperationKeys: next };
+    });
+  };
+
+  const handleResetCompletedOperations = () => {
+    setState(prev => ({ ...prev, completedOperationKeys: [] }));
+    showToast('Spunte cantiere azzerate');
+  };
+
   const sortRows = (rows: MasterRow[], levels: SortLevel[]): MasterRow[] => {
     return rows
       .map((row, index) => ({ row, index }))
@@ -314,28 +371,18 @@ export const App: React.FC = () => {
     showToast('Tabella ordinata');
   };
 
-  // 12) Ottimizzazione con filtro diametri attivo e scarico automatico delle barre utilizzate dalla Giacenza
   const handleOptimize = () => {
     try {
-      // Determina se è applicato un filtro diametri attivo
-      const activeFilterDia =
-        demandFilterDiameter !== 'all'
-          ? demandFilterDiameter
-          : stockFilterDiameter !== 'all'
-          ? stockFilterDiameter
-          : 'all';
-
       const effectiveDemand =
-        activeFilterDia !== 'all'
-          ? state.demandDetail.filter(r => inputNumber(r.diameter) === activeFilterDia)
+        activeFilterDiameter !== 'all'
+          ? state.demandDetail.filter(r => inputNumber(r.diameter) === activeFilterDiameter)
           : state.demandDetail;
 
       const effectiveStock =
-        activeFilterDia !== 'all'
-          ? state.stockDetail.filter(r => inputNumber(r.diameter) === activeFilterDia)
+        activeFilterDiameter !== 'all'
+          ? state.stockDetail.filter(r => inputNumber(r.diameter) === activeFilterDiameter)
           : state.stockDetail;
 
-      // Verifica presenza di record validi nella richiesta da ottimizzare
       const hasValidDemand = effectiveDemand.some(
         r => (inputNumber(r.qty) || 0) > 0 && (inputNumber(r.length) || 0) > 0
       );
@@ -344,8 +391,8 @@ export const App: React.FC = () => {
         setOptimizationOutcomeModal({
           title: 'Ottimizzazione non eseguita',
           message:
-            activeFilterDia !== 'all'
-              ? `Nessun record per il diametro Ø ${activeFilterDia} mm presente nella Richiesta.`
+            activeFilterDiameter !== 'all'
+              ? `Nessun record per il diametro Ø ${activeFilterDiameter} mm presente nella Richiesta.`
               : 'La Richiesta è vuota: inserisci almeno un pezzo da tagliare.',
         });
         return;
@@ -362,16 +409,15 @@ export const App: React.FC = () => {
         return;
       }
 
-      // Salva snapshot prima di scalare la giacenza per consentire l'annullamento dell'ultima ottimizzazione
       setLastOptimizationSnapshot({
         stockDetail: state.stockDetail.map(r => ({ ...r })),
         demandDetail: state.demandDetail.map(r => ({ ...r })),
         result: state.result ? JSON.parse(JSON.stringify(state.result)) : null,
+        completedOperationKeys: [...(state.completedOperationKeys || [])],
       });
 
-      // Scala automaticamente le barre utilizzate dalla tabella Giacenza (solo per i diametri ottimizzati)
+      // Scala automaticamente le barre utilizzate dalla tabella Giacenza
       const remainingStockDetail = state.stockDetail.map(row => ({ ...row }));
-
       for (const used of normalized.usedByLength) {
         let toDeduct = used.qty;
         for (const row of remainingStockDetail) {
@@ -392,27 +438,23 @@ export const App: React.FC = () => {
         }
       }
 
-      // Rimuove le righe con quantità 0
       const cleanedStock = remainingStockDetail.filter(r => (inputNumber(r.qty) || 0) > 0);
       const finalStock = cleanedStock.length > 0 ? cleanedStock : [blankMaster()];
 
-      // Aggiornamento automatico della distinta Richiesta per i soli diametri presenti in Richiesta Non Evasa (v. 1.41)
+      // Aggiorna automaticamente la Richiesta per i soli diametri con pezzi non evasi
       let finalDemand = state.demandDetail;
       if (normalized.unmet && normalized.unmet.length > 0) {
         const unmetDiameters = new Set(normalized.unmet.map(x => x.diameter));
-
         const newUnmetRows: MasterRow[] = normalized.unmet.map(x => ({
           id: newId(),
           diameter: String(x.diameter),
           qty: String(x.remaining),
           length: String(x.length),
         }));
-
         const retainedDemandRows = state.demandDetail.filter(row => {
           const d = inputNumber(row.diameter);
           return d === null || !unmetDiameters.has(d);
         });
-
         const finalDemandRows = [...retainedDemandRows, ...newUnmetRows];
         finalDemand = finalDemandRows.length > 0 ? finalDemandRows : [blankMaster()];
       }
@@ -422,22 +464,21 @@ export const App: React.FC = () => {
         stockDetail: finalStock,
         demandDetail: finalDemand,
         result: normalized,
+        completedOperationKeys: [],
       }));
 
-      // I filtri di Giacenza e Richiesta rimangono esattamente com'erano
       setActiveTab('results');
 
-      // Finestra esito con pulsante OK e senza "x" di chiusura (v. 1.40)
       if (normalized.allFulfilled) {
         setOptimizationOutcomeModal({
           title: 'Ottimizzazione completata',
-          message: `Ottimizzazione completata: evasi tutti i ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces} richiesti.`,
+          message: `Evasi tutti i ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces} richiesti.`,
         });
       } else {
         const unmetCount = normalized.requestedPieces - normalized.fulfilledPieces;
         setOptimizationOutcomeModal({
           title: 'Ottimizzazione parziale',
-          message: `Ottimizzazione parziale: evasi ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces}. Non evasi ${unmetCount} pezzi a causa di esaurimento della giacenza.`,
+          message: `Evasi ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces}. Non evasi ${unmetCount} pezzi per esaurimento della Giacenza.`,
         });
       }
     } catch (e: any) {
@@ -448,7 +489,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Annulla l'ultima Ottimizzazione eseguita e ripristina la situazione precedente
   const handleUndoOptimization = () => {
     if (!lastOptimizationSnapshot) return;
     setState(prev => ({
@@ -456,33 +496,27 @@ export const App: React.FC = () => {
       stockDetail: lastOptimizationSnapshot.stockDetail,
       demandDetail: lastOptimizationSnapshot.demandDetail,
       result: lastOptimizationSnapshot.result,
+      completedOperationKeys: lastOptimizationSnapshot.completedOperationKeys,
     }));
     setLastOptimizationSnapshot(null);
     showToast('Ottimizzazione annullata');
   };
 
-  // 12) Aggiorna Richiesta: sostituisce SOLO i records dei diametri presenti in Richiesta Non Evasa
   const handleUpdateDemand = () => {
     const r = state.result;
     if (!r || r.unmet.length === 0) return;
 
-    // Insieme dei diametri che compaiono nei tagli non evasi
     const unmetDiameters = new Set(r.unmet.map(x => x.diameter));
-
-    // Nuove righe per i soli tagli non evasi
     const newUnmetRows: MasterRow[] = r.unmet.map(x => ({
       id: newId(),
       diameter: String(x.diameter),
       qty: String(x.remaining),
       length: String(x.length),
     }));
-
-    // Mantieni tutti i record della Richiesta attuale i cui diametri NON sono presenti nella Richiesta Non Evasa
     const retainedDemandRows = state.demandDetail.filter(row => {
       const d = inputNumber(row.diameter);
       return d === null || !unmetDiameters.has(d);
     });
-
     const finalDemandRows = [...retainedDemandRows, ...newUnmetRows];
     const cleanedDemand = finalDemandRows.length > 0 ? finalDemandRows : [blankMaster()];
 
@@ -498,11 +532,10 @@ export const App: React.FC = () => {
     showToast('Richiesta aggiornata');
   };
 
-  // 12) Aggiorna Giacenza: i pezzi selezionati integrano la Giacenza (sommando o aggiungendo)
   const handleUpdateStock = (selectedItems: SelectedStockItem[]) => {
     if (!state.result || selectedItems.length === 0) return;
 
-    const newStock = [...state.stockDetail];
+    const newStock = state.stockDetail.map(r => ({ ...r }));
 
     for (const item of selectedItems) {
       const existing = newStock.find(
@@ -516,7 +549,6 @@ export const App: React.FC = () => {
         const curQ = inputNumber(existing.qty) || 0;
         existing.qty = String(curQ + item.qty);
       } else {
-        // Cerca eventuale riga vuota
         const blankIdx = newStock.findIndex(
           r => !r.diameter.trim() && !r.qty.trim() && !r.length.trim()
         );
@@ -538,7 +570,6 @@ export const App: React.FC = () => {
       }
     }
 
-    // Rimuove i pezzi selezionati dalle liste remainingStock e scraps
     const remainingSelectedIndices = new Set(
       selectedItems.filter(s => s.source === 'remaining').map(s => s.sourceIndex)
     );
@@ -571,7 +602,6 @@ export const App: React.FC = () => {
     showToast('Giacenza aggiornata');
   };
 
-  // JSON Import (richiede conferma prima di caricare i nuovi dati se valido v. 1.43)
   const handleImportJson = async (file: File) => {
     try {
       const text = await file.text();
@@ -581,12 +611,12 @@ export const App: React.FC = () => {
         typeof d !== 'object' ||
         (!Array.isArray(d.stockDetail) && !Array.isArray(d.demandDetail) && !Array.isArray(d.quickStock))
       ) {
-        throw new Error('Formato file non riconosciuto: selezionare un file dati JSON dell’applicazione.');
+        throw new Error('Formato file non riconosciuto: selezionare un file JSON dell’applicazione.');
       }
       const newState = normalizeNewState(d);
       setPendingJsonImport(newState);
-    } catch (_e: any) {
-      showToast('Errore caricamento file');
+    } catch {
+      showToast('Errore caricamento file JSON');
     }
   };
 
@@ -600,11 +630,6 @@ export const App: React.FC = () => {
     setPendingJsonImport(null);
   };
 
-  const handleCancelJsonImport = () => {
-    setPendingJsonImport(null);
-  };
-
-  // XLS Import (in caso di successo finestra di conferma sostituzione v. 1.42, in caso di errore finestra modale con OK)
   const handleImportXls = async (file: File, kind: 'stockDetail' | 'demandDetail') => {
     const label = kind === 'stockDetail' ? 'Giacenza' : 'Richiesta';
     try {
@@ -629,10 +654,6 @@ export const App: React.FC = () => {
     setPendingXlsImport(null);
   };
 
-  const handleCancelXlsImport = () => {
-    setPendingXlsImport(null);
-  };
-
   const handleExitApp = async () => {
     saveState(state);
     setShowExitModal(false);
@@ -640,9 +661,7 @@ export const App: React.FC = () => {
       try {
         await CapacitorApp.exitApp();
         return;
-      } catch {
-        // Fallback browser/legacy
-      }
+      } catch {}
     }
     if (typeof (navigator as any).app?.exitApp === 'function') {
       (navigator as any).app.exitApp();
@@ -667,6 +686,10 @@ export const App: React.FC = () => {
         onSave={() => saveCurrentFile(state, showToast)}
         onSaveAs={() => saveAsAppFile(state, showToast)}
         onRequestExit={() => setShowExitModal(true)}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        projectName={state.projectName || ''}
+        onChangeProjectName={handleProjectNameChange}
       />
 
       <div
@@ -674,146 +697,150 @@ export const App: React.FC = () => {
         className="app-scroll-area overflow-y-auto"
         style={keyboardHeight > 0 ? { paddingBottom: `${keyboardHeight}px` } : undefined}
       >
-        <div className="shell app-shell-content">
+        <div className="shell">
           <main>
-          {activeTab === 'stock' && (
-            <MasterTable
-              kind="stockDetail"
-              title="Giacenza"
-              subtitle={
-                <>
-                  Gestisci la Giacenza delle barre.
-                  <br />
-                  E&apos; possibile importare una Giacenza da un file Excel o esportare quella attuale.
-                </>
-              }
-              rows={state.stockDetail}
-              onChangeRows={handleStockChange}
-              onOpenSort={() => setSortKind('stockDetail')}
-              onImportXls={f => handleImportXls(f, 'stockDetail')}
-              onExportXls={() => exportMasterXls(state.stockDetail, 'giacenza', showToast)}
-              onToast={showToast}
-              selectedDiameter={stockFilterDiameter}
-              onSelectDiameter={setStockFilterDiameter}
-            />
-          )}
+            {activeTab === 'stock' && (
+              <MasterTable
+                kind="stockDetail"
+                title="Giacenza"
+                subtitle={
+                  <>
+                    Gestisci la Giacenza delle barre disponibili in magazzino.
+                    <br />
+                    Puoi incollare righe da Excel, importare o esportare in .xlsx e usare i tasti rapidi 6 m / 12 m.
+                  </>
+                }
+                rows={state.stockDetail}
+                onChangeRows={handleStockChange}
+                onOpenSort={() => setSortKind('stockDetail')}
+                onImportXls={f => handleImportXls(f, 'stockDetail')}
+                onExportXls={() =>
+                  exportMasterXls(state.stockDetail, 'giacenza', showToast, state.projectName)
+                }
+                onToast={showToast}
+                selectedDiameter={stockFilterDiameter}
+                onSelectDiameter={setStockFilterDiameter}
+              />
+            )}
 
-          {activeTab === 'demand' && (
-            <MasterTable
-              kind="demandDetail"
-              title="Richiesta"
-              subtitle={
-                <>
-                  Gestisci la Richiesta/Distinta barre.
-                  <br />
-                  E&apos; possibile importare una Richiesta da un file Excel o esportare quella attuale.
-                </>
-              }
-              rows={state.demandDetail}
-              onChangeRows={handleDemandChange}
-              onOpenSort={() => setSortKind('demandDetail')}
-              onImportXls={f => handleImportXls(f, 'demandDetail')}
-              onExportXls={() => exportMasterXls(state.demandDetail, 'richiesta', showToast)}
-              onToast={showToast}
-              selectedDiameter={demandFilterDiameter}
-              onSelectDiameter={setDemandFilterDiameter}
-            />
-          )}
+            {activeTab === 'demand' && (
+              <MasterTable
+                kind="demandDetail"
+                title="Richiesta"
+                subtitle={
+                  <>
+                    Gestisci la distinta dei tagli richiesti.
+                    <br />
+                    La barra di verifica controlla automaticamente la copertura rispetto alla Giacenza attuale.
+                  </>
+                }
+                rows={state.demandDetail}
+                counterpartRows={state.stockDetail}
+                onChangeRows={handleDemandChange}
+                onOpenSort={() => setSortKind('demandDetail')}
+                onImportXls={f => handleImportXls(f, 'demandDetail')}
+                onExportXls={() =>
+                  exportMasterXls(state.demandDetail, 'richiesta', showToast, state.projectName)
+                }
+                onToast={showToast}
+                selectedDiameter={demandFilterDiameter}
+                onSelectDiameter={setDemandFilterDiameter}
+              />
+            )}
 
-          {/* Desktop Split View: Side-by-Side Giacenza & Richiesta */}
-          {activeTab === 'split' && (
-            <div className="split-view-container">
-              <div className="split-view-banner">
-                <div className="split-banner-info">
-                  <h3>Vista Affiancata: Giacenza &amp; Richiesta</h3>
-                  <p>
-                    Confronta e modifica scorte e distinta di taglio in un unico colpo d'occhio.
-                  </p>
+            {activeTab === 'split' && (
+              <div className="split-view-container">
+                <div className="split-view-banner">
+                  <div className="split-banner-info">
+                    <h3>Vista Affiancata · Giacenza &amp; Richiesta</h3>
+                    <p>
+                      Confronta scorte e distinta in parallelo ed esegui il piano di taglio in un click.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={handleOptimize}
+                  >
+                    <OfficePlayOptimizeIcon size={15} />
+                    <span>
+                      {activeFilterDiameter !== 'all'
+                        ? `Ottimizza Ø ${activeFilterDiameter} mm`
+                        : 'Esegui ottimizzazione'}
+                    </span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="btn primary split-optimize-cta"
-                  onClick={handleOptimize}
-                >
-                  <OfficePlayOptimizeIcon size={18} />
-                  <span>Esegui ottimizzazione</span>
-                </button>
+
+                <div className="split-view-grid">
+                  <div className="split-column">
+                    <MasterTable
+                      kind="stockDetail"
+                      title="Giacenza"
+                      subtitle="Gestisci la Giacenza delle barre disponibili."
+                      rows={state.stockDetail}
+                      onChangeRows={handleStockChange}
+                      onOpenSort={() => setSortKind('stockDetail')}
+                      onImportXls={f => handleImportXls(f, 'stockDetail')}
+                      onExportXls={() =>
+                        exportMasterXls(state.stockDetail, 'giacenza', showToast, state.projectName)
+                      }
+                      onToast={showToast}
+                      selectedDiameter={stockFilterDiameter}
+                      onSelectDiameter={setStockFilterDiameter}
+                    />
+                  </div>
+                  <div className="split-column">
+                    <MasterTable
+                      kind="demandDetail"
+                      title="Richiesta"
+                      subtitle="Gestisci la distinta dei tagli richiesti."
+                      rows={state.demandDetail}
+                      counterpartRows={state.stockDetail}
+                      onChangeRows={handleDemandChange}
+                      onOpenSort={() => setSortKind('demandDetail')}
+                      onImportXls={f => handleImportXls(f, 'demandDetail')}
+                      onExportXls={() =>
+                        exportMasterXls(state.demandDetail, 'richiesta', showToast, state.projectName)
+                      }
+                      onToast={showToast}
+                      selectedDiameter={demandFilterDiameter}
+                      onSelectDiameter={setDemandFilterDiameter}
+                    />
+                  </div>
+                </div>
               </div>
+            )}
 
-              <div className="split-view-grid">
-                <div className="split-column">
-                  <MasterTable
-                    kind="stockDetail"
-                    title="Giacenza"
-                    subtitle={
-                      <>
-                        Gestisci la Giacenza delle barre.
-                        <br />
-                        E&apos; possibile importare una Giacenza da un file Excel o esportare quella attuale.
-                      </>
-                    }
-                    rows={state.stockDetail}
-                    onChangeRows={handleStockChange}
-                    onOpenSort={() => setSortKind('stockDetail')}
-                    onImportXls={f => handleImportXls(f, 'stockDetail')}
-                    onExportXls={() => exportMasterXls(state.stockDetail, 'giacenza', showToast)}
-                    onToast={showToast}
-                    selectedDiameter={stockFilterDiameter}
-                    onSelectDiameter={setStockFilterDiameter}
-                  />
-                </div>
-                <div className="split-column">
-                  <MasterTable
-                    kind="demandDetail"
-                    title="Richiesta"
-                    subtitle={
-                      <>
-                        Gestisci la Richiesta/Distinta barre.
-                        <br />
-                        E&apos; possibile importare una Richiesta da un file Excel o esportare quella attuale.
-                      </>
-                    }
-                    rows={state.demandDetail}
-                    onChangeRows={handleDemandChange}
-                    onOpenSort={() => setSortKind('demandDetail')}
-                    onImportXls={f => handleImportXls(f, 'demandDetail')}
-                    onExportXls={() => exportMasterXls(state.demandDetail, 'richiesta', showToast)}
-                    onToast={showToast}
-                    selectedDiameter={demandFilterDiameter}
-                    onSelectDiameter={setDemandFilterDiameter}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+            {activeTab === 'results' && (
+              <ResultsView
+                result={state.result}
+                projectName={state.projectName}
+                activeFilterDiameter={activeFilterDiameter}
+                onClearActiveFilter={handleClearActiveFilter}
+                completedOperationKeys={state.completedOperationKeys || []}
+                onToggleOperationComplete={handleToggleOperationComplete}
+                onResetCompletedOperations={handleResetCompletedOperations}
+                onOptimize={handleOptimize}
+                onUndoOptimize={handleUndoOptimization}
+                canUndoOptimize={lastOptimizationSnapshot !== null}
+                onExportPlan={() => exportPlanXls(state.result, showToast, state.projectName)}
+                onUpdateDemand={handleUpdateDemand}
+                onUpdateStock={handleUpdateStock}
+                onToast={showToast}
+              />
+            )}
 
-          {activeTab === 'results' && (
-            <ResultsView
-              result={state.result}
-              onOptimize={handleOptimize}
-              onUndoOptimize={handleUndoOptimization}
-              canUndoOptimize={lastOptimizationSnapshot !== null}
-              onExportPlan={() => exportPlanXls(state.result, showToast)}
-              onUpdateDemand={handleUpdateDemand}
-              onUpdateStock={handleUpdateStock}
-              onToast={showToast}
-            />
-          )}
+            {activeTab === 'help' && <HelpView />}
+          </main>
 
-          {activeTab === 'help' && <HelpView />}
-        </main>
-
-        {/* Frase in fondo alla pagina aggiornata v. 1.47 */}
-        <div className="footer-note">
-          TAGLIO BARRE C.A. · v. 1.47 · Dati memorizzati localmente nel browser · Progettato per PC e smartphone
-        </div>
+          <footer className="footer-note">
+            {APP_NAME} · {APP_VERSION_LABEL} · Dati salvati localmente · PC &amp; Smartphone
+          </footer>
         </div>
       </div>
 
-      {/* 5) Freccina flottante "torna in alto" (SpesaSuMisura style) */}
       <ScrollToTop scrollContainerRef={scrollContainerRef} />
 
-      {/* 1) Barra inferiore flottante con sfondo blu e icone ingrandite senza badge */}
       <BottomNav
         className={
           isLandscapeMobile
@@ -826,7 +853,6 @@ export const App: React.FC = () => {
         onTabChange={handleTabChange}
       />
 
-      {/* Finestra Ordina */}
       <SortDialog
         isOpen={sortKind !== null}
         kind={sortKind || 'stockDetail'}
@@ -834,35 +860,32 @@ export const App: React.FC = () => {
         onApplySort={handleApplySort}
       />
 
-      {/* Finestra conferma sostituzione dati importazione file Excel (v. 1.42) */}
       <ConfirmModal
         isOpen={pendingXlsImport !== null}
         title="Importa da Excel"
         message="I dati attuali stanno per essere sostituiti. Continuare?"
-        confirmText="OK"
+        confirmText="Sostituisci"
         cancelText="Annulla"
         showCancel={true}
         showCloseButton={false}
         closeOnBackdrop={false}
         onConfirm={handleConfirmXlsImport}
-        onCancel={handleCancelXlsImport}
+        onCancel={() => setPendingXlsImport(null)}
       />
 
-      {/* Finestra conferma sostituzione dati caricamento file JSON di backup (v. 1.43) */}
       <ConfirmModal
         isOpen={pendingJsonImport !== null}
         title="Carica backup"
         message="I dati attuali stanno per essere sostituiti. Continuare?"
-        confirmText="OK"
+        confirmText="Carica"
         cancelText="Annulla"
         showCancel={true}
         showCloseButton={false}
         closeOnBackdrop={false}
         onConfirm={handleConfirmJsonImport}
-        onCancel={handleCancelJsonImport}
+        onCancel={() => setPendingJsonImport(null)}
       />
 
-      {/* Finestra di errore importazione file Excel con titolo, messaggio e tasto OK (v. 1.40) */}
       <ConfirmModal
         isOpen={importErrorModal !== null}
         title={importErrorModal?.title || 'Errore importazione file Excel'}
@@ -873,7 +896,6 @@ export const App: React.FC = () => {
         onConfirm={() => setImportErrorModal(null)}
       />
 
-      {/* Finestra esito Ottimizzazione con pulsante OK e senza "x" di chiusura (v. 1.40) */}
       <ConfirmModal
         isOpen={optimizationOutcomeModal !== null}
         title={optimizationOutcomeModal?.title || 'Esito Ottimizzazione'}
@@ -884,7 +906,6 @@ export const App: React.FC = () => {
         onConfirm={() => setOptimizationOutcomeModal(null)}
       />
 
-      {/* Finestra conferma uscita dall'app (v. 1.44) */}
       <ExitConfirmModal
         isOpen={showExitModal}
         onCancel={() => setShowExitModal(false)}

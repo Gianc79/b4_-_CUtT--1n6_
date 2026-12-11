@@ -4,13 +4,15 @@ import {
   OfficePdfExportIcon,
   OfficePngExportIcon,
   OfficeExcelFileIcon,
+  PrinterIcon,
 } from './OfficeIcons';
 
 interface ExportPlanModalProps {
   isOpen: boolean;
   onClose: () => void;
   onExportExcel: () => void;
-  onExportPdf: () => void;
+  onDownloadPdf: () => void;
+  onPrintPdf: () => void;
   onExportPng: () => void;
 }
 
@@ -18,7 +20,8 @@ export const ExportPlanModal: React.FC<ExportPlanModalProps> = ({
   isOpen,
   onClose,
   onExportExcel,
-  onExportPdf,
+  onDownloadPdf,
+  onPrintPdf,
   onExportPng,
 }) => {
   if (!isOpen) return null;
@@ -29,24 +32,20 @@ export const ExportPlanModal: React.FC<ExportPlanModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="exportPlanModalTitle"
+      onClick={onClose}
     >
       <div
         className="in-app-modal export-plan-modal-card"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header modale con titolo percepibile e 'x' allineata verticalmente all'estrema dx */}
-        <div className="export-plan-modal-header">
-          <div className="export-plan-title-group">
-            <span className="export-plan-header-icon" aria-hidden="true">
-              <OfficeExportPrintIcon size={28} />
-            </span>
-            <h3 id="exportPlanModalTitle" className="export-plan-modal-title">
-              Esporta / Stampa
-            </h3>
+        <div className="in-app-modal-head">
+          <div className="modal-title-with-icon">
+            <OfficeExportPrintIcon size={20} />
+            <h3 id="exportPlanModalTitle">Esporta / Stampa Piano</h3>
           </div>
           <button
             type="button"
-            className="in-app-modal-close-btn"
+            className="in-app-modal-close"
             onClick={onClose}
             aria-label="Chiudi finestra"
           >
@@ -54,72 +53,81 @@ export const ExportPlanModal: React.FC<ExportPlanModalProps> = ({
           </button>
         </div>
 
-        {/* 3 Opzioni di esportazione nel nuovo ordine a, b, c richiesto */}
         <div className="export-options-list">
-          {/* a) Stampa / Salva come PDF */}
           <button
             type="button"
-            className="export-option-card recommended-export"
+            className="export-option-card is-primary"
             onClick={() => {
               onClose();
-              setTimeout(() => {
-                onExportPdf();
-              }, 100);
+              setTimeout(() => onDownloadPdf(), 80);
             }}
           >
-            <div className="export-option-top-row">
-              <div className="export-option-icon-box pdf-icon-bg" aria-hidden="true">
-                <OfficePdfExportIcon size={38} />
-              </div>
-              <span className="export-option-title">Stampa / Salva come PDF</span>
+            <div className="export-option-icon pdf-accent" aria-hidden="true">
+              <OfficePdfExportIcon size={22} />
             </div>
-            <p className="export-option-desc">
-              Diagrammi Visivi in formato PDF ad alta definizione, identici alla grafica a video con colori pieni e pronti per la stampa A4 o il salvataggio.
-            </p>
+            <div className="export-option-body">
+              <span className="export-option-title">Scarica PDF (A4)</span>
+              <p className="export-option-desc">
+                Salva direttamente il file .pdf pronto per cantiere, smartphone o invio email.
+              </p>
+            </div>
           </button>
 
-          {/* b) Esporta Diagrammi Visivi come immagine */}
           <button
             type="button"
             className="export-option-card"
             onClick={() => {
               onClose();
-              setTimeout(() => {
-                onExportPng();
-              }, 100);
+              setTimeout(() => onPrintPdf(), 80);
             }}
           >
-            <div className="export-option-top-row">
-              <div className="export-option-icon-box img-icon-bg" aria-hidden="true">
-                <OfficePngExportIcon size={38} />
-              </div>
-              <span className="export-option-title">Esporta Diagrammi Visivi come immagine</span>
+            <div className="export-option-icon print-accent" aria-hidden="true">
+              <PrinterIcon size={22} />
             </div>
-            <p className="export-option-desc">
-              Grafica ad alta risoluzione con barre e quote di taglio, ideale per la condivisione rapida su smartphone e WhatsApp.
-            </p>
+            <div className="export-option-body">
+              <span className="export-option-title">Stampa su stampante</span>
+              <p className="export-option-desc">
+                Apre l&apos;anteprima di stampa A4 con i diagrammi visivi ad alta definizione.
+              </p>
+            </div>
           </button>
 
-          {/* c) Esporta Tabella in Excel */}
           <button
             type="button"
             className="export-option-card"
             onClick={() => {
               onClose();
-              setTimeout(() => {
-                onExportExcel();
-              }, 100);
+              setTimeout(() => onExportPng(), 80);
             }}
           >
-            <div className="export-option-top-row">
-              <div className="export-option-icon-box excel-icon-bg" aria-hidden="true">
-                <OfficeExcelFileIcon size={38} />
-              </div>
-              <span className="export-option-title">Esporta Tabella in Excel</span>
+            <div className="export-option-icon img-accent" aria-hidden="true">
+              <OfficePngExportIcon size={22} />
             </div>
-            <p className="export-option-desc">
-              Tabella completa con tutte le operazioni cronologiche, le barre prelevate, i tagli e gli sfridi.
-            </p>
+            <div className="export-option-body">
+              <span className="export-option-title">Immagine PNG (alta risoluzione)</span>
+              <p className="export-option-desc">
+                Foglio unico con tutte le barre e quote di taglio, ideale per WhatsApp.
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="export-option-card"
+            onClick={() => {
+              onClose();
+              setTimeout(() => onExportExcel(), 80);
+            }}
+          >
+            <div className="export-option-icon excel-accent" aria-hidden="true">
+              <OfficeExcelFileIcon size={22} />
+            </div>
+            <div className="export-option-body">
+              <span className="export-option-title">Tabella Excel (.xlsx)</span>
+              <p className="export-option-desc">
+                Foglio operativo con sequenza cronologica, barre prelevate, tagli e sfridi.
+              </p>
+            </div>
           </button>
         </div>
       </div>

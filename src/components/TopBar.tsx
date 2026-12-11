@@ -1,5 +1,8 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
+import { ThemeMode } from '../types';
+import { APP_NAME, APP_VERSION_LABEL } from '../utils/constants';
 import {
+  MenuDotsIcon,
   OfficeSaveIcon,
   OfficeSaveAsIcon,
   OfficeOpenFolderIcon,
@@ -9,6 +12,9 @@ import {
   OfficeSplitViewIcon,
   OfficeOptimizeIcon,
   OfficeGuideIcon,
+  SunIcon,
+  MoonIcon,
+  BuildingIcon,
 } from './OfficeIcons';
 
 export type TabType = 'stock' | 'demand' | 'results' | 'help' | 'split';
@@ -20,6 +26,10 @@ interface TopBarProps {
   onSave: () => void;
   onSaveAs: () => void;
   onRequestExit: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  projectName: string;
+  onChangeProjectName: (name: string) => void;
   className?: string;
 }
 
@@ -30,9 +40,33 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSave,
   onSaveAs,
   onRequestExit,
+  theme,
+  onToggleTheme,
+  projectName,
+  onChangeProjectName,
   className,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const menuContainerRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files && e.target.files[0];
@@ -43,13 +77,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   const handleImportClick = async () => {
+    setMenuOpen(false);
     if (typeof (window as any).showOpenFilePicker === 'function') {
       try {
         const [handle] = await (window as any).showOpenFilePicker({
           multiple: false,
           types: [
             {
-              description: 'Dati TAGLIO BARRE C.A.',
+              description: `Dati ${APP_NAME}`,
               accept: { 'application/json': ['.json'] },
             },
           ],
@@ -66,150 +101,198 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className={`topbar ${className || ''}`.trim()}>
-      {/* Fascia superiore v. 1.45: Icona app, titolo/sottotitolo compatti, 4 icone affiancate sulla stessa riga con Esci all'estrema destra */}
-      <div className="brandline-v132">
-        <div className="brand-header-content">
-          {/* Icona dell'app */}
-          <div className="brandmark-app-icon" aria-hidden="true">
-            <img
-              src="./icon-192.png"
-              alt=""
-              className="brandmark-app-icon-img"
-            />
-          </div>
-
-          {/* Gruppo Titolo + Sottotitolo */}
-          <div className="brand-titles-column">
-            <div className="brand-title-row">
-              <h1 className="brand-app-name">
-                TAGLIO BARRE C.A. <span className="brand-version-inline">v. 1.47</span>
-              </h1>
-            </div>
-            <p className="brand-subtitle-twolines-v132">
-              Gestione ottimizzata{' '}
-              <br className="brand-subtitle-br" />
-              del Piano di Taglio.
-            </p>
+      <div className="topbar-inner">
+        {/* Zona 1: Brand compatto e leggibile */}
+        <div className="topbar-brand">
+          <img
+            src="./icon-192.png"
+            alt=""
+            className="topbar-brand-icon"
+            aria-hidden="true"
+          />
+          <div className="topbar-brand-text">
+            <h1 className="topbar-title">
+              <span>{APP_NAME}</span>
+              <span className="topbar-version">{APP_VERSION_LABEL}</span>
+            </h1>
+            {projectName.trim() && (
+              <span className="topbar-project-tag" title={`Commessa: ${projectName.trim()}`}>
+                {projectName.trim()}
+              </span>
+            )}
           </div>
         </div>
 
-        {/* 4 icone affiancate tutte sulla stessa riga con Esci all'estrema destra (v. 1.45) */}
-        <div className="topbar-actions-group" role="toolbar" aria-label="Operazioni file e uscita">
-          <div className="topbar-circular-actions-bottom">
-            {/* 1) Salva: Floppy disk Fluent */}
+        {/* Zona 2: Navigazione Desktop (riga unica) */}
+        <nav className="desktop-nav" aria-label="Sezioni applicazione">
+          <button
+            type="button"
+            className={activeTab === 'stock' ? 'active' : ''}
+            onClick={() => onTabChange('stock')}
+          >
+            <OfficeStockIcon size={16} />
+            <span>Giacenza</span>
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'demand' ? 'active' : ''}
+            onClick={() => onTabChange('demand')}
+          >
+            <OfficeDemandIcon size={16} />
+            <span>Richiesta</span>
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'split' ? 'active' : ''}
+            onClick={() => onTabChange('split')}
+            title="Visualizza Giacenza e Richiesta affiancate"
+          >
+            <OfficeSplitViewIcon size={16} />
+            <span>Affiancata</span>
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'results' ? 'active' : ''}
+            onClick={() => onTabChange('results')}
+          >
+            <OfficeOptimizeIcon size={16} />
+            <span>Ottimizza</span>
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'help' ? 'active' : ''}
+            onClick={() => onTabChange('help')}
+            title="Guida rapida"
+          >
+            <OfficeGuideIcon size={16} />
+            <span>Guida</span>
+          </button>
+        </nav>
+
+        {/* Zona 3: Menu a 3 puntini + Esci immediato */}
+        <div className="topbar-controls" role="toolbar" aria-label="Menu file e uscita">
+          <div className="topbar-menu-wrap" ref={menuContainerRef}>
             <button
-              className="topbar-circular-btn"
               type="button"
-              onClick={onSave}
-              title="Salva modifiche correnti"
-              aria-label="Salva"
+              className={`topbar-action-btn ${menuOpen ? 'is-open' : ''}`}
+              onClick={() => setMenuOpen(prev => !prev)}
+              aria-label="Menu opzioni e file"
+              aria-expanded={menuOpen}
+              aria-haspopup="menu"
+              title="File, Commessa e Tema"
             >
-              <OfficeSaveIcon size={26} />
+              <MenuDotsIcon size={20} />
             </button>
 
-            {/* 2) Salva con nome: Floppy disk con matita Fluent */}
-            <button
-              className="topbar-circular-btn"
-              type="button"
-              onClick={onSaveAs}
-              title="Salva con nome (.json)"
-              aria-label="Salva con nome"
-            >
-              <OfficeSaveAsIcon size={26} />
-            </button>
+            {menuOpen && (
+              <div className="topbar-dropdown-menu" role="menu" aria-label="Azioni file e impostazioni">
+                <div className="topbar-menu-section-label">Gestione file dati (.json)</div>
 
-            {/* 3) Apri: Cartella oro aperta Fluent */}
-            <button
-              className="topbar-circular-btn"
-              type="button"
-              onClick={handleImportClick}
-              title="Apri file dati (.json)"
-              aria-label="Apri file dati JSON"
-            >
-              <OfficeOpenFolderIcon size={26} />
-            </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topbar-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSave();
+                  }}
+                >
+                  <OfficeSaveIcon size={18} />
+                  <div className="topbar-menu-item-text">
+                    <span>Salva</span>
+                    <small>Aggiorna il file di backup corrente</small>
+                  </div>
+                </button>
 
-            <input
-              ref={fileInputRef}
-              className="file-input"
-              type="file"
-              id="importJsonFile"
-              accept="application/json,.json"
-              onChange={handleFileChange}
-            />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topbar-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSaveAs();
+                  }}
+                >
+                  <OfficeSaveAsIcon size={18} />
+                  <div className="topbar-menu-item-text">
+                    <span>Salva con nome</span>
+                    <small>Esporta un nuovo backup .json</small>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topbar-menu-item"
+                  onClick={handleImportClick}
+                >
+                  <OfficeOpenFolderIcon size={18} />
+                  <div className="topbar-menu-item-text">
+                    <span>Apri file dati</span>
+                    <small>Carica un backup .json salvato</small>
+                  </div>
+                </button>
+
+                <div className="topbar-menu-divider" />
+
+                <div className="topbar-menu-project-block">
+                  <label htmlFor="topbar-project-input" className="topbar-menu-project-label">
+                    <BuildingIcon size={14} />
+                    <span>Commessa / Cantiere</span>
+                  </label>
+                  <input
+                    id="topbar-project-input"
+                    type="text"
+                    className="topbar-menu-project-input"
+                    value={projectName}
+                    onChange={e => onChangeProjectName(e.target.value)}
+                    placeholder="Es. Edificio B - Solaio P1"
+                    maxLength={80}
+                  />
+                </div>
+
+                <div className="topbar-menu-divider" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="topbar-menu-item topbar-menu-theme-item"
+                  onClick={onToggleTheme}
+                >
+                  {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+                  <div className="topbar-menu-item-text">
+                    <span>{theme === 'dark' ? 'Tema Chiaro' : 'Tema Scuro'}</span>
+                    <small>
+                      {theme === 'dark'
+                        ? 'Alta leggibilità alla luce del sole'
+                        : 'Ideale per officina e scarsa luce'}
+                    </small>
+                  </div>
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* 4) Esci all'estrema destra sulla stessa riga */}
-          <div className="topbar-exit-action">
-            <button
-              className="topbar-circular-btn topbar-exit-btn"
-              type="button"
-              onClick={onRequestExit}
-              title="Esci dall'app"
-              aria-label="Esci dall'app"
-            >
-              <OfficeExitIcon size={26} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="topbar-action-btn topbar-exit-btn"
+            onClick={onRequestExit}
+            title="Esci dall'app"
+            aria-label="Esci dall'app"
+          >
+            <OfficeExitIcon size={20} />
+          </button>
+
+          <input
+            ref={fileInputRef}
+            className="file-input"
+            type="file"
+            id="importJsonFile"
+            accept="application/json,.json"
+            onChange={handleFileChange}
+          />
         </div>
       </div>
-
-      {/* Navigazione Desktop (visibile su schermi >= 768px) */}
-      <nav className="nav topbar-nav desktop-nav" aria-label="Sezioni applicazione">
-        <button
-          type="button"
-          className={activeTab === 'stock' ? 'active' : ''}
-          onClick={() => onTabChange('stock')}
-        >
-          <span className="nicon">
-            <OfficeStockIcon size={18} />
-          </span>
-          Giacenza
-        </button>
-        <button
-          type="button"
-          className={activeTab === 'demand' ? 'active' : ''}
-          onClick={() => onTabChange('demand')}
-        >
-          <span className="nicon">
-            <OfficeDemandIcon size={18} />
-          </span>
-          Richiesta
-        </button>
-        <button
-          type="button"
-          className={activeTab === 'split' ? 'active split-tab-btn' : 'split-tab-btn'}
-          onClick={() => onTabChange('split')}
-          title="Visualizza Giacenza e Richiesta affiancate"
-        >
-          <span className="nicon">
-            <OfficeSplitViewIcon size={18} />
-          </span>
-          Vista Affiancata
-        </button>
-        <button
-          type="button"
-          className={activeTab === 'results' ? 'active' : ''}
-          onClick={() => onTabChange('results')}
-        >
-          <span className="nicon">
-            <OfficeOptimizeIcon size={18} />
-          </span>
-          Ottimizza
-        </button>
-        <button
-          type="button"
-          className={activeTab === 'help' ? 'active' : ''}
-          onClick={() => onTabChange('help')}
-          aria-label="Guida rapida"
-          title="Guida rapida"
-        >
-          <span className="nicon">
-            <OfficeGuideIcon size={18} />
-          </span>
-          <span className="nav-label">Guida</span>
-        </button>
-      </nav>
     </header>
   );
 };

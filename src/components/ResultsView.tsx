@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
-import { OptimizationResult } from '../types';
+import React, { useState, useMemo } from 'react';
+import { OperationalRow, OptimizationResult } from '../types';
 import { fmt, intFmt, resultKey, unitWeight } from '../utils/math';
 import { buildOperationalPlan } from '../utils/optimizer';
+import { SCRAP_PRESELECT_THRESHOLDS } from '../utils/constants';
 import { CutDiagramBar } from './CutDiagramBar';
 import { ConfirmModal } from './ConfirmModal';
 import { ExportPlanModal } from './ExportPlanModal';
-import { exportDiagramsAsPng, exportDiagramsAsPdf } from '../utils/exportDiagramsImage';
+import {
+  exportDiagramsAsPng,
+  exportDiagramsAsPdf,
+  downloadDiagramsPdf,
+} from '../utils/exportDiagramsImage';
 import { InfoTooltip } from './InfoTooltip';
 import {
   OfficeExportPrintIcon,
@@ -16,6 +21,7 @@ import {
   OfficeStatusWarningIcon,
   OfficeTableViewIcon,
   OfficeDiagramViewIcon,
+  SearchIcon,
 } from './OfficeIcons';
 
 export interface SelectedStockItem {
@@ -28,6 +34,12 @@ export interface SelectedStockItem {
 
 interface ResultsViewProps {
   result: OptimizationResult | null;
+  projectName?: string;
+  activeFilterDiameter?: number | 'all';
+  onClearActiveFilter?: () => void;
+  completedOperationKeys?: string[];
+  onToggleOperationComplete?: (opKey: string) => void;
+  onResetCompletedOperations?: () => void;
   onOptimize: () => void;
   onUndoOptimize?: () => void;
   canUndoOptimize?: boolean;
@@ -37,32 +49,146 @@ interface ResultsViewProps {
   onToast?: (msg: string) => void;
 }
 
+export function getOperationKey(op: OperationalRow, idx: number): string {
+  return `${op.barId}_${op.diameter}_${op.barUnits}_${op.cutLength}_${op.cutCount}_${op.isRecovery ? 'r' : 'o'}_${idx}`;
+}
+
 export const ResultsView: React.FC<ResultsViewProps> = ({
   result,
+  projectName,
+  activeFilterDiameter = 'all',
+  onClearActiveFilter,
+  completedOperationKeys = [],
+  onToggleOperationComplete,
+  onResetCompletedOperations,
   onOptimize,
   onUndoOptimize,
   canUndoOptimize = false,
   onExportPlan,
-  onUpdateDemand,
   onUpdateStock,
   onToast,
 }) => {
-  // Schermata principale e predefinita: Tabella Dati (sx)
   const [displayMode, setDisplayMode] = useState<'table' | 'visual'>('table');
-
-  // Selezione elementi in Sfridi
+  const [resultDiaFilter, setResultDiaFilter] = useState<number | 'all'>('all');
+  const [idSearch, setIdSearch] = useState('');
   const [selectedStockKeys, setSelectedStockKeys] = useState<Set<string>>(new Set());
-
-  // Modali in-app di conferma
   const [confirmStockModalOpen, setConfirmStockModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [alertModalMessage, setAlertModalMessage] = useState<string | null>(null);
 
-  const totalUsedWeight = (r: OptimizationResult) => {
-    return (r.usedByLength || []).reduce((sum, x) => sum + (Number(x.weight) || 0), 0);
-  };
-
   const has = !!(result && Array.isArray(result.patterns));
+
+  // Memoizza il piano operativo ed evita ricalcoli superflui a ogni click su checkbox o tab
+  const operationalPlan = useMemo(() => {
+    if (!has || !result) return { cuts: [], rows: [] };
+    return buildOperationalPlan(result);
+  }, [has, result]);
+
+  const completedSet = useMemo(
+    () => new Set(completedOperationKeys),
+    [completedOperationKeys]
+  );
+
+  const resultDiameters = useMemo(() => {
+    if (!has || !result) return [];
+    const set = new Set<number>(operationalPlan.rows.map(r => r.diameter));
+    return Array.from(set).sort((a, b) => a - b);
+  }, [has, result, operationalPlan.rows]);
+
+  // Filtro attivo sui risultati (diametro + ID barra)
+  const filteredOperationsWithIndex = useMemo(() => {
+    const query = idSearch.trim().toLowerCase().replace(/^id\s*/, '');
+    return operationalPlan.rows
+      .map((op, idx) => ({ op, idx, key: getOperationKey(op, idx) }))
+      .filter(({ op }) => {
+        if (resultDiaFilter !== 'all' && op.diameter !== resultDiaFilter) return false;
+        if (query && !String(op.barId).includes(query)) return false;
+        return true;
+      });
+  }, [operationalPlan.rows, resultDiaFilter, idSearch]);
+
+  const filteredCuts = useMemo(() => {
+    if (resultDiaFilter === 'all') return operationalPlan.cuts;
+    return operationalPlan.cuts.filter(c => c.diameter === resultDiaFilter);
+  }, [operationalPlan.cuts, resultDiaFilter]);
+
+  const stockOptions = useMemo<SelectedStockItem[]>(() => {
+    if (!has || !result) return [];
+    return result.scraps
+      .map((x, i) => ({
+        source: 'scrap' as const,
+        sourceIndex: i,
+        diameter: x.diameter,
+        qty: x.qty,
+        length: x.length,
+      }))
+      .sort((a, b) => a.diameter - b.diameter || b.length - a.length);
+  }, [has, result]);
+
+  const totals = useMemo(() => {
+    if (!has || !result) {
+      return {
+        usedWeight: 0,
+        diaList: '',
+        totalUsedBarsPieces: 0,
+        totalUsedBarsMeters: 0,
+        totalUnmetPieces: 0,
+        totalUnmetMeters: 0,
+        totalUnmetWeight: 0,
+        totalScrapPieces: 0,
+        totalScrapMeters: 0,
+        totalScrapWeight: 0,
+      };
+    }
+
+    const usedWeight = (result.usedByLength || []).reduce(
+      (sum, x) => sum + (Number(x.weight) || 0),
+      0
+    );
+    const diaList = (
+      result.diameters ||
+      Array.from(new Set((result.initialDemand || []).map(x => x.diameter)))
+    ).join(', ');
+
+    const totalUsedBarsPieces = result.usedByLength.reduce((sum, x) => sum + x.qty, 0);
+    const totalUsedBarsMeters = result.usedByLength.reduce(
+      (sum, x) => sum + x.qty * (x.length / 100),
+      0
+    );
+
+    const totalUnmetPieces = result.unmet.reduce((sum, x) => sum + x.remaining, 0);
+    const totalUnmetMeters = result.unmet.reduce(
+      (sum, x) => sum + x.remaining * (x.length / 100),
+      0
+    );
+    const totalUnmetWeight = result.unmet.reduce(
+      (sum, x) => sum + x.remaining * (x.length / 100) * unitWeight(x.diameter),
+      0
+    );
+
+    const totalScrapPieces = stockOptions.reduce((sum, x) => sum + x.qty, 0);
+    const totalScrapMeters = stockOptions.reduce(
+      (sum, x) => sum + x.qty * (x.length / 100),
+      0
+    );
+    const totalScrapWeight = stockOptions.reduce(
+      (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter),
+      0
+    );
+
+    return {
+      usedWeight,
+      diaList,
+      totalUsedBarsPieces,
+      totalUsedBarsMeters,
+      totalUnmetPieces,
+      totalUnmetMeters,
+      totalUnmetWeight,
+      totalScrapPieces,
+      totalScrapMeters,
+      totalScrapWeight,
+    };
+  }, [has, result, stockOptions]);
 
   const getItemKey = (idx: number) => `scrap_${idx}`;
 
@@ -70,19 +196,13 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     const key = getItemKey(idx);
     setSelectedStockKeys(prev => {
       const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
 
-  const handleToggleAllStock = (
-    allKeys: string[],
-    allChecked: boolean
-  ) => {
+  const handleToggleAllStock = (allKeys: string[], allChecked: boolean) => {
     if (allChecked) {
       setSelectedStockKeys(new Set());
     } else {
@@ -90,8 +210,24 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
   };
 
-  const handleTriggerUpdateStock = (stockItems: SelectedStockItem[]) => {
-    const selected = stockItems.filter((_, idx) =>
+  // Pre-selezione intelligente degli sfridi recuperabili sopra soglia (cm)
+  const handleSelectScrapsAbove = (minCm: number) => {
+    const matchingKeys = new Set<string>();
+    stockOptions.forEach((item, idx) => {
+      if (item.length >= minCm) {
+        matchingKeys.add(getItemKey(idx));
+      }
+    });
+    setSelectedStockKeys(matchingKeys);
+    if (matchingKeys.size === 0) {
+      onToast?.(`Nessuno sfrido ≥ ${minCm} cm presente`);
+    } else {
+      onToast?.(`Selezionati ${matchingKeys.size} tipi di sfrido ≥ ${minCm} cm`);
+    }
+  };
+
+  const handleTriggerUpdateStock = () => {
+    const selected = stockOptions.filter((_, idx) =>
       selectedStockKeys.has(getItemKey(idx))
     );
     if (selected.length === 0) {
@@ -101,8 +237,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setConfirmStockModalOpen(true);
   };
 
-  const handleConfirmStockUpdate = (stockItems: SelectedStockItem[]) => {
-    const selected = stockItems.filter((_, idx) =>
+  const handleConfirmStockUpdate = () => {
+    const selected = stockOptions.filter((_, idx) =>
       selectedStockKeys.has(getItemKey(idx))
     );
     onUpdateStock(selected);
@@ -110,642 +246,783 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     setConfirmStockModalOpen(false);
   };
 
+  const allStockKeys = stockOptions.map((_, idx) => getItemKey(idx));
+  const stockAllChecked =
+    allStockKeys.length > 0 && allStockKeys.every(k => selectedStockKeys.has(k));
+  const stockSomeChecked =
+    allStockKeys.some(k => selectedStockKeys.has(k)) && !stockAllChecked;
+
+  const totalOpsCount = operationalPlan.rows.length;
+  const completedOpsCount = operationalPlan.rows.filter((op, idx) =>
+    completedSet.has(getOperationKey(op, idx))
+  ).length;
+
+  const efficiencyPct = result ? Math.max(0, Math.min(100, 100 - result.scrapPct)) : 0;
+
   return (
     <section className="page active" id="page-results">
-      {/* Intestazione Ottimizza con icona info gialla e icona Annulla circolare (v. 1.46) */}
-      <div className="section-head optimization-head-v129">
-        <div className="optimization-head-text">
-          <div className="section-title-with-info">
-            <h2>Ottimizza</h2>
-            <InfoTooltip
-              content={
-                <>
-                  Piano Operativo di Taglio generato dall&apos;ottimizzazione della Giacenza.
-                  <br />
-                  E&apos; possibile esportare il formato tabellare in Excel e i Diagrammi Visivi in PNG o PDF.
-                </>
-              }
-              label="Informazioni su Ottimizza"
-            />
-          </div>
+      {/* Intestazione Ottimizza */}
+      <div className="section-head">
+        <div className="section-title-with-info">
+          <h2>Ottimizza</h2>
+          <InfoTooltip
+            content={
+              <>
+                Piano Operativo di Taglio generato dall&apos;ottimizzazione della Giacenza.
+                <br />
+                Puoi esportare in PDF, stampare su A4, salvare l&apos;immagine PNG o la tabella Excel.
+              </>
+            }
+            label="Informazioni su Ottimizza"
+          />
         </div>
 
-        {/* Pulsante Esegui ottimizzazione e Icona quadrata Annulla circolare */}
-        <div className="optimization-head-actions-row">
+        <div className="optimization-actions">
           <button
-            className="btn primary optimize-pulse-btn-v128"
+            className="btn primary"
             type="button"
             id="optimizeBtn"
             onClick={onOptimize}
-            aria-label="Esegui ottimizzazione"
+            aria-label={
+              activeFilterDiameter !== 'all'
+                ? `Esegui ottimizzazione per diametro ${activeFilterDiameter} mm`
+                : 'Esegui ottimizzazione'
+            }
           >
-            <OfficePlayOptimizeIcon size={18} />
-            <span className="optimize-btn-text-v128">Esegui ottimizzazione</span>
+            <OfficePlayOptimizeIcon size={15} />
+            <span>
+              {activeFilterDiameter !== 'all'
+                ? `Ottimizza Ø ${activeFilterDiameter} mm`
+                : 'Esegui ottimizzazione'}
+            </span>
           </button>
+
           <button
             type="button"
-            className="btn-undo-optimization-square"
+            className="btn ghost icon-only"
             onClick={onUndoOptimize}
             disabled={!canUndoOptimize}
-            title={canUndoOptimize ? 'Annulla ultima ottimizzazione' : 'Nessuna ottimizzazione da annullare'}
+            title={
+              canUndoOptimize
+                ? 'Annulla ultima ottimizzazione'
+                : 'Nessuna ottimizzazione da annullare'
+            }
             aria-label="Annulla ultima ottimizzazione"
           >
-            <OfficeUndoIcon size={26} />
+            <OfficeUndoIcon size={18} />
           </button>
         </div>
       </div>
+
+      {/* Avviso esplicito se è attivo un filtro diametro in Giacenza o Richiesta */}
+      {activeFilterDiameter !== 'all' && (
+        <div className="active-filter-notice" role="status">
+          <span>
+            Filtro attivo: l&apos;ottimizzazione verrà eseguita solo sul diametro{' '}
+            <strong>Ø {activeFilterDiameter} mm</strong>.
+          </span>
+          {onClearActiveFilter && (
+            <button
+              type="button"
+              className="link-action-btn"
+              onClick={onClearActiveFilter}
+            >
+              Ottimizza tutti i diametri
+            </button>
+          )}
+        </div>
+      )}
 
       {!has && (
         <div id="resultsEmpty" className="panel empty-hero-panel">
           <div className="empty-hero-content">
             <div className="empty-hero-icon" aria-hidden="true">
-              <OfficeOptimizeIcon size={44} />
+              <OfficeOptimizeIcon size={36} />
             </div>
-            <h3>Nessun risultato disponibile</h3>
+            <h3>Nessun piano di taglio calcolato</h3>
             <p>
-              Inserisci o verifica i dati nelle sezioni <strong>Giacenza</strong> e{' '}
-              <strong>Richiesta</strong>, quindi premi il pulsante in alto per calcolare il Piano di Taglio.
+              Inserisci i dati nelle sezioni <strong>Giacenza</strong> e{' '}
+              <strong>Richiesta</strong>, poi avvia il calcolo per generare il Piano Operativo.
             </p>
-            <button className="btn primary optimize-pulse-btn-v128" type="button" onClick={onOptimize}>
-              <OfficePlayOptimizeIcon size={18} />
-              <span>Esegui ottimizzazione adesso</span>
+            <button className="btn primary" type="button" onClick={onOptimize}>
+              <OfficePlayOptimizeIcon size={15} />
+              <span>
+                {activeFilterDiameter !== 'all'
+                  ? `Ottimizza Ø ${activeFilterDiameter} mm adesso`
+                  : 'Esegui ottimizzazione adesso'}
+              </span>
             </button>
           </div>
         </div>
       )}
 
-      {has && result && (() => {
-        const usedWeight = totalUsedWeight(result);
-        const diaList = (
-          result.diameters ||
-          Array.from(new Set((result.initialDemand || []).map(x => x.diameter)))
-        ).join(', ');
+      {has && result && (
+        <div id="resultsContent">
+          {/* Messaggio esito */}
+          <div className={`status-banner ${result.allFulfilled ? 'is-success' : 'is-warning'}`}>
+            <span className="status-banner-icon" aria-hidden="true">
+              {result.allFulfilled ? (
+                <OfficeStatusSuccessIcon size={19} />
+              ) : (
+                <OfficeStatusWarningIcon size={19} />
+              )}
+            </span>
+            <div className="status-banner-text">
+              <strong>
+                {result.allFulfilled
+                  ? 'Ottimizzazione completata'
+                  : 'Ottimizzazione parziale'}
+              </strong>
+              <p>
+                {result.allFulfilled
+                  ? `Evasi tutti i ${intFmt(result.fulfilledPieces)} pezzi su ${intFmt(
+                      result.requestedPieces
+                    )} richiesti.`
+                  : `Evasi ${intFmt(result.fulfilledPieces)} pezzi su ${intFmt(
+                      result.requestedPieces
+                    )}. Mancano ${intFmt(
+                      result.requestedPieces - result.fulfilledPieces
+                    )} pezzi per esaurimento Giacenza.`}
+              </p>
+            </div>
+          </div>
 
-        const { cuts, rows: operations } = buildOperationalPlan(result);
+          {/* 4 KPI puliti a elevazione singola */}
+          <div className="kpi-grid kpi-grid-4">
+            <div className="kpi-card">
+              <div className="kpi-label">Pezzi richiesti</div>
+              <div className="kpi-value">{intFmt(result.requestedPieces)}</div>
+              <div className="kpi-meta">Totale distinta</div>
+            </div>
 
-        // Mostrare SOLO gli sfridi recuperabili
-        const stockOptions: SelectedStockItem[] = result.scraps
-          .map((x, i) => ({
-            source: 'scrap' as const,
-            sourceIndex: i,
-            diameter: x.diameter,
-            qty: x.qty,
-            length: x.length,
-          }))
-          .sort((a, b) => a.diameter - b.diameter || b.length - a.length);
-
-        const allStockKeys = stockOptions.map((_, idx) => getItemKey(idx));
-        const stockAllChecked =
-          allStockKeys.length > 0 && allStockKeys.every(k => selectedStockKeys.has(k));
-        const stockSomeChecked =
-          allStockKeys.some(k => selectedStockKeys.has(k)) && !stockAllChecked;
-
-        // 1) Riepilogo Barre Utilizzate: Totale Numero e Totale Barra (MATR.SOMMA.PRODOTTO Numero e Barra)
-        const totalUsedBarsPieces = result.usedByLength.reduce((sum, x) => sum + x.qty, 0);
-        const totalUsedBarsMeters = result.usedByLength.reduce(
-          (sum, x) => sum + (x.qty * (x.length / 100)),
-          0
-        );
-
-        // 2) Richiesta Non Evasa: Totale Mancanti e Totale Taglio (MATR.SOMMA.PRODOTTO Mancanti e Taglio)
-        const totalUnmetPieces = result.unmet.reduce((sum, x) => sum + x.remaining, 0);
-        const totalUnmetMeters = result.unmet.reduce(
-          (sum, x) => sum + (x.remaining * (x.length / 100)),
-          0
-        );
-        const totalUnmetWeight = result.unmet.reduce(
-          (sum, x) => sum + x.remaining * (x.length / 100) * unitWeight(x.diameter),
-          0
-        );
-
-        // 3) Sfridi: Totale Nr. e Totale L (MATR.SOMMA.PRODOTTO Nr. e L)
-        const totalScrapPieces = stockOptions.reduce((sum, x) => sum + x.qty, 0);
-        const totalScrapMeters = stockOptions.reduce(
-          (sum, x) => sum + (x.qty * (x.length / 100)),
-          0
-        );
-        const totalScrapWeight = stockOptions.reduce(
-          (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter),
-          0
-        );
-
-        return (
-          <div id="resultsContent">
-            {/* Messaggio di stato */}
-            <div className={`message-banner ${result.allFulfilled ? 'success' : 'warning'}`}>
-              <span className="banner-icon" aria-hidden="true">
-                {result.allFulfilled ? (
-                  <OfficeStatusSuccessIcon size={22} />
-                ) : (
-                  <OfficeStatusWarningIcon size={22} />
-                )}
-              </span>
-              <div className="banner-text">
-                <strong>
-                  {result.allFulfilled
-                    ? 'Ottimizzazione completata'
-                    : 'Ottimizzazione parziale'}
-                </strong>
-                <p>
-                  {result.allFulfilled
-                    ? `Evasi tutti i ${intFmt(result.fulfilledPieces)} pezzi su ${intFmt(
-                        result.requestedPieces
-                      )} richiesti.`
-                    : `Evasi ${intFmt(result.fulfilledPieces)} pezzi su ${intFmt(
-                        result.requestedPieces
-                      )}. Non evasi ${intFmt(
-                        result.requestedPieces - result.fulfilledPieces
-                      )} pezzi a causa di esaurimento della Giacenza.`}
-                </p>
+            <div className="kpi-card">
+              <div className="kpi-label">Pezzi evasi</div>
+              <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
+              <div className="kpi-meta">
+                {result.allFulfilled
+                  ? '100% evaso'
+                  : `${fmt(
+                      (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100,
+                      1
+                    )}% evasione`}
               </div>
             </div>
 
-            {/* 3) I 4 KPI racchiusi in un widget/riquadro dedicato (v. 1.46) */}
-            <div className="widget-card kpis-widget-card">
-              <div className="kpis-modern-3d">
-                <div className="kpi-card-3d">
-                  <div className="kpi-label-3d">Pezzi Richiesti</div>
-                  <div className="kpi-value-3d">{intFmt(result.requestedPieces)}</div>
-                  <div className="kpi-sub-3d">totale distinta</div>
-                </div>
-
-                <div className="kpi-card-3d accent-green-3d">
-                  <div className="kpi-label-3d">Pezzi Evasi</div>
-                  <div className="kpi-value-3d">{intFmt(result.fulfilledPieces)}</div>
-                  <div className="kpi-sub-3d">
-                    {result.allFulfilled
-                      ? '100% evaso'
-                      : `${fmt(
-                          (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100,
-                          1
-                        )}% evasione`}
-                  </div>
-                </div>
-
-                <div className="kpi-card-3d accent-amber-3d">
-                  <div className="kpi-label-3d">Sfrido Totale</div>
-                  <div className="kpi-value-3d">{fmt(result.scrapMeters)} m</div>
-                  <div className="kpi-sub-3d nowrap-sub-3d">{fmt(result.scrapPct, 1)}% delle barre utilizzate</div>
-                </div>
-
-                <div className="kpi-card-3d">
-                  <div className="kpi-label-3d">Peso Acciaio Utilizzato</div>
-                  <div className="kpi-value-3d">{fmt(usedWeight)} kg</div>
-                  <div className="kpi-sub-3d">Ø: {diaList || '—'} mm</div>
-                </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Sfrido totale</div>
+              <div className="kpi-value kpi-value-warn">
+                {fmt(result.scrapMeters)} <span className="kpi-unit">m</span>
               </div>
+              <div className="kpi-meta">{fmt(result.scrapPct, 1)}% barre utilizzate</div>
             </div>
 
-            {/* 5) Piano Operativo di Taglio: titolo + icona info a sx, icona Esporta/Stampa circolare tutta a dx sulla stessa riga (v. 1.47) */}
-            <div className="panel cutting-plan-panel">
-              <div className="panel-head plan-head-v137">
-                <div className="plan-title-row-v137 plan-title-single-line">
-                  <div className="section-title-with-info">
-                    <h3>Piano Operativo di Taglio</h3>
-                    <InfoTooltip
-                      content="Sequenza cronologica dei pezzi da tagliare, con l'indicazione delle barre da utilizzare, dei tagli da recuperare e degli scarti/sfridi (da recuperare su richiesta)."
-                      label="Informazioni sul Piano Operativo di Taglio"
-                    />
-                  </div>
+            <div className="kpi-card">
+              <div className="kpi-label">Acciaio utilizzato</div>
+              <div className="kpi-value">
+                {fmt(totals.usedWeight)} <span className="kpi-unit">kg</span>
+              </div>
+              <div className="kpi-meta">Ø {totals.diaList || '—'} mm</div>
+            </div>
+          </div>
 
+          {/* Barra visiva Resa Materiale vs Sfrido */}
+          {result.usedMeters > 0 && (
+            <div className="efficiency-strip">
+              <div className="efficiency-labels">
+                <span>
+                  Resa materiale <strong>{fmt(efficiencyPct, 1)}%</strong> ({fmt(result.netMeters)} m utili)
+                </span>
+                <span>
+                  Sfrido <strong>{fmt(result.scrapPct, 1)}%</strong> ({fmt(result.scrapMeters)} m)
+                </span>
+              </div>
+              <div className="efficiency-bar" aria-hidden="true">
+                <div
+                  className="efficiency-bar-used"
+                  style={{ width: `${efficiencyPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Piano Operativo di Taglio */}
+          <div className="panel cutting-plan-panel">
+            <div className="panel-head plan-panel-head">
+              <div className="plan-head-top">
+                <div className="section-title-with-info">
+                  <h3>Piano Operativo di Taglio</h3>
+                  <InfoTooltip
+                    content="Sequenza cronologica dei tagli, con barre originarie, barre da recupero e sfridi. Nei Diagrammi Visivi puoi spuntare le barre già tagliate in officina."
+                    label="Informazioni sul Piano Operativo di Taglio"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="btn outline small"
+                  onClick={() => setExportModalOpen(true)}
+                  title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
+                  aria-label="Esporta o Stampa il Piano di Taglio"
+                >
+                  <OfficeExportPrintIcon size={16} />
+                  <span>Esporta / Stampa</span>
+                </button>
+              </div>
+
+              <div className="plan-controls-bar">
+                {/* Switch Tabella Dati / Diagrammi Visivi */}
+                <div className="segmented-control" role="group" aria-label="Visualizzazione piano">
                   <button
                     type="button"
-                    className="plan-export-circular-btn"
-                    onClick={() => setExportModalOpen(true)}
-                    title="Esporta / Stampa il Piano di Taglio (PDF, Immagine, Excel)"
-                    aria-label="Esporta o Stampa il Piano di Taglio"
+                    className={`segmented-btn ${displayMode === 'table' ? 'active' : ''}`}
+                    onClick={() => setDisplayMode('table')}
                   >
-                    <OfficeExportPrintIcon size={26} />
+                    <OfficeTableViewIcon size={15} />
+                    <span>Tabella Dati</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`segmented-btn ${displayMode === 'visual' ? 'active' : ''}`}
+                    onClick={() => setDisplayMode('visual')}
+                  >
+                    <OfficeDiagramViewIcon size={15} />
+                    <span>Diagrammi Visivi</span>
                   </button>
                 </div>
 
-                <div className="plan-toggle-row-v137">
-                  {/* Widget delle schede Tabella Dati / Diagrammi Visivi */}
-                  <div className="view-mode-toggle-v128" role="group" aria-label="Visualizzazione piano">
-                    <button
-                      type="button"
-                      className={`view-toggle-btn-v128 ${displayMode === 'table' ? 'active' : ''}`}
-                      onClick={() => setDisplayMode('table')}
-                    >
-                      <OfficeTableViewIcon size={17} />
-                      <span>Tabella Dati</span>
-                    </button>
-                    <button
-                      type="button"
-                      className={`view-toggle-btn-v128 ${displayMode === 'visual' ? 'active' : ''}`}
-                      onClick={() => setDisplayMode('visual')}
-                    >
-                      <OfficeDiagramViewIcon size={17} />
-                      <span>Diagrammi Visivi</span>
-                    </button>
+                {/* Filtri operativi (Diametro + Cerca ID) */}
+                {operationalPlan.rows.length > 0 && (
+                  <div className="plan-filter-tools">
+                    {resultDiameters.length > 1 && (
+                      <select
+                        className="compact-select"
+                        aria-label="Filtra risultati per diametro"
+                        value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
+                        onChange={e =>
+                          setResultDiaFilter(
+                            e.target.value === 'all' ? 'all' : Number(e.target.value)
+                          )
+                        }
+                      >
+                        <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
+                        {resultDiameters.map(dia => (
+                          <option key={dia} value={String(dia)}>
+                            Solo Ø {dia} mm
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <div className="id-search-wrap">
+                      <SearchIcon size={14} className="id-search-icon" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        className="id-search-input"
+                        value={idSearch}
+                        onChange={e => setIdSearch(e.target.value)}
+                        placeholder="Cerca ID..."
+                        aria-label="Cerca per ID barra"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
-              <div className="panel-body">
-                {displayMode === 'visual' ? (
-                  /* Visual Segmented Bar Cards */
-                  <div className="visual-cutting-plan">
-                    {operations.length === 0 ? (
-                      <div className="empty">Nessuna barra utilizzata.</div>
-                    ) : (
-                      operations.map((p, idx) => (
-                        <CutDiagramBar
-                          key={idx}
-                          barId={p.barId}
-                          isRecovery={p.isRecovery}
-                          diameter={p.diameter}
-                          barUnits={p.barUnits}
-                          barCount={p.barCount}
-                          cutLength={p.cutLength}
-                          cutCount={p.cutCount}
-                          recoveryUnits={p.recoveryUnits}
-                          scrapUnits={p.scrapUnits}
-                        />
-                      ))
+              {/* Barra avanzamento Checklist Cantiere (visibile nei Diagrammi Visivi) */}
+              {displayMode === 'visual' && totalOpsCount > 0 && onToggleOperationComplete && (
+                <div className="checklist-progress-bar">
+                  <div className="checklist-progress-text">
+                    <span>
+                      Avanzamento tagli officina:{' '}
+                      <strong>
+                        {completedOpsCount} / {totalOpsCount}
+                      </strong>
+                    </span>
+                    {completedOpsCount > 0 && onResetCompletedOperations && (
+                      <button
+                        type="button"
+                        className="link-action-btn"
+                        onClick={onResetCompletedOperations}
+                      >
+                        Azzera spunte
+                      </button>
                     )}
                   </div>
-                ) : (
-                  /* Tabella Dati */
-                  <div className="table-wrap">
-                    <table className="result-table" id="outputTable">
-                      <thead>
+                  <div className="checklist-track" aria-hidden="true">
+                    <div
+                      className="checklist-fill"
+                      style={{
+                        width: `${(completedOpsCount / Math.max(1, totalOpsCount)) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="panel-body">
+              {displayMode === 'visual' ? (
+                <div className="visual-cutting-plan">
+                  {filteredOperationsWithIndex.length === 0 ? (
+                    <div className="empty-state-inline">
+                      Nessuna barra corrisponde ai filtri selezionati.
+                    </div>
+                  ) : (
+                    filteredOperationsWithIndex.map(({ op, key }) => (
+                      <CutDiagramBar
+                        key={key}
+                        barId={op.barId}
+                        isRecovery={op.isRecovery}
+                        diameter={op.diameter}
+                        barUnits={op.barUnits}
+                        barCount={op.barCount}
+                        cutLength={op.cutLength}
+                        cutCount={op.cutCount}
+                        recoveryUnits={op.recoveryUnits}
+                        scrapUnits={op.scrapUnits}
+                        isCompleted={completedSet.has(key)}
+                        onToggleCompleted={
+                          onToggleOperationComplete
+                            ? () => onToggleOperationComplete(key)
+                            : undefined
+                        }
+                      />
+                    ))
+                  )}
+                </div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data-table result-table" id="outputTable">
+                    <thead>
+                      <tr>
+                        <th>
+                          <span className="th-line1">ID</span>
+                          <span className="th-line2">n</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Ø</span>
+                          <span className="th-line2">mm</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">N. barre</span>
+                          <span className="th-line2">nr</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Barra</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Recupero</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Scarto</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        {filteredCuts.map((d, idx) => (
+                          <th key={idx} className="th-cut-col">
+                            <span className="th-line1">Ø {d.diameter}</span>
+                            <span className="th-line2">{fmt(d.length / 100)} m</span>
+                          </th>
+                        ))}
+                        <th>
+                          <span className="th-line1">Peso</span>
+                          <span className="th-line2">kg</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredOperationsWithIndex.length === 0 ? (
                         <tr>
-                          <th>
-                            <span className="th-line1">ID</span>
-                            <span className="th-line2">[n]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Ø</span>
-                            <span className="th-line2">[mm]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">N. barre</span>
-                            <span className="th-line2">[nr]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Barra</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Recupero</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Scarto</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          {cuts.map((d, idx) => (
-                            <th key={idx} className="th-cut-col">
-                              <span className="th-line1">Taglio Ø {d.diameter}</span>
-                              <span className="th-line2">{fmt(d.length / 100)} m</span>
-                            </th>
-                          ))}
-                          <th>
-                            <span className="th-line1">Peso</span>
-                            <span className="th-line2">[kg]</span>
-                          </th>
+                          <td colSpan={filteredCuts.length + 7} className="empty-state-cell">
+                            Nessuna barra corrisponde ai filtri selezionati.
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {operations.length === 0 ? (
-                          <tr>
-                            <td colSpan={cuts.length + 7} className="empty">
-                              Nessuna barra utilizzata.
-                            </td>
-                          </tr>
-                        ) : (
-                          operations.map((p, idx) => {
-                            const allocatedCm =
-                              p.cutLength * p.cutCount + (p.recoveryUnits === 0 ? p.scrapUnits : 0);
-                            const allocatedWeight =
-                              (allocatedCm / 100) * unitWeight(p.diameter) * p.barCount;
-                            return (
-                              <tr key={idx}>
-                                <td className="plan-id-cell">
-                                  <span
-                                    className={`table-id-badge ${p.isRecovery ? 'badge-recovery' : 'badge-origin'}`}
-                                    title={p.isRecovery ? `Barra da recupero della barra ${p.barId}` : `Barra originaria ${p.barId}`}
-                                  >
-                                    {p.barId}
-                                  </span>
+                      ) : (
+                        filteredOperationsWithIndex.map(({ op, key }) => {
+                          const allocatedCm =
+                            op.cutLength * op.cutCount +
+                            (op.recoveryUnits === 0 ? op.scrapUnits : 0);
+                          const allocatedWeight =
+                            (allocatedCm / 100) * unitWeight(op.diameter) * op.barCount;
+                          return (
+                            <tr key={key}>
+                              <td>
+                                <span
+                                  className={`table-id-badge ${
+                                    op.isRecovery ? 'is-recovery' : 'is-origin'
+                                  }`}
+                                  title={
+                                    op.isRecovery
+                                      ? `Barra da recupero della barra ${op.barId}`
+                                      : `Barra originaria ${op.barId}`
+                                  }
+                                >
+                                  {op.barId}
+                                </span>
+                              </td>
+                              <td>{intFmt(op.diameter)}</td>
+                              <td>{intFmt(op.barCount)}</td>
+                              <td>{fmt(op.barUnits / 100)}</td>
+                              <td>{fmt(op.recoveryUnits / 100)}</td>
+                              <td>{fmt(op.scrapUnits / 100)}</td>
+                              {filteredCuts.map((d, cidx) => (
+                                <td
+                                  key={cidx}
+                                  className={
+                                    op.cutKey === resultKey(d.diameter, d.length)
+                                      ? 'cell-cut-active'
+                                      : 'cell-cut-zero'
+                                  }
+                                >
+                                  {op.cutKey === resultKey(d.diameter, d.length)
+                                    ? intFmt(op.cutCount)
+                                    : '·'}
                                 </td>
-                                <td>{intFmt(p.diameter)}</td>
-                                <td>{intFmt(p.barCount)}</td>
-                                <td>{fmt(p.barUnits / 100)}</td>
-                                <td>{fmt(p.recoveryUnits / 100)}</td>
-                                <td>{fmt(p.scrapUnits / 100)}</td>
-                                {cuts.map((d, cidx) => (
-                                  <td key={cidx}>
-                                    {p.cutKey === resultKey(d.diameter, d.length)
-                                      ? intFmt(p.cutCount)
-                                      : '0'}
-                                  </td>
-                                ))}
-                                <td>{fmt(allocatedWeight)}</td>
-                              </tr>
-                            );
-                          })
-                        )}
-                        {operations.length > 0 && (
+                              ))}
+                              <td className="weight-cell">{fmt(allocatedWeight)}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                      {resultDiaFilter === 'all' &&
+                        !idSearch.trim() &&
+                        operationalPlan.rows.length > 0 && (
                           <tr className="total-row">
-                            <td></td>
-                            <td className="total-label-cell">Totale</td>
+                            <td />
+                            <td>Totale</td>
                             <td>{intFmt(result.usedBars)}</td>
                             <td>{fmt(result.usedMeters)}</td>
                             <td>—</td>
                             <td>{fmt(result.scrapMeters)}</td>
-                            {cuts.map((d, cidx) => (
+                            {filteredCuts.map((d, cidx) => (
                               <td key={cidx}>{intFmt(d.fulfilled)}</td>
                             ))}
-                            <td>{fmt(usedWeight)}</td>
+                            <td>{fmt(totals.usedWeight)}</td>
                           </tr>
                         )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
+          </div>
 
-            {/* Pannelli inferiori */}
-            <div className="result-grid">
-              {/* Tabella "Riepilogo Barre Utilizzate": Totale sotto il primo campo e solo per Peso */}
-              <div className="panel result-panel">
-                <div className="panel-head">
-                  <div>
-                    <h3>Riepilogo Barre Utilizzate</h3>
-                    <p>Barre prelevate dalla Giacenza ed avviate al taglio.</p>
-                  </div>
-                </div>
-                <div className="panel-body">
-                  <div className="table-wrap">
-                    <table className="result-table">
-                      <thead>
-                        <tr>
-                          <th>
-                            <span className="th-line1">Ø</span>
-                            <span className="th-line2">[mm]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Numero</span>
-                            <span className="th-line2">[nr]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Barra</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Peso</span>
-                            <span className="th-line2">[kg]</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {result.usedByLength.length === 0 ? (
-                           <tr>
-                             <td colSpan={4} className="empty">
-                               Nessuna barra utilizzata.
-                             </td>
-                           </tr>
-                        ) : (
-                          [...result.usedByLength]
-                            .sort(
-                              (a, b) =>
-                                Number(b.diameter) - Number(a.diameter) ||
-                                Number(b.length) - Number(a.length)
-                            )
-                            .map((x, idx) => (
-                              <tr key={idx}>
-                                <td>{intFmt(x.diameter)}</td>
-                                <td>{intFmt(x.qty)}</td>
-                                <td>{fmt(x.length / 100)}</td>
-                                <td>{fmt(x.weight)}</td>
-                              </tr>
-                            ))
-                        )}
-                        <tr className="total-row">
-                          <td className="total-label-cell">Totale</td>
-                          <td>{intFmt(totalUsedBarsPieces)}</td>
-                          <td>{fmt(totalUsedBarsMeters)}</td>
-                          <td>{fmt(usedWeight)}</td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
+          {/* 3 Pannelli Riepilogo inferiori */}
+          <div className="result-grid">
+            {/* 1. Riepilogo Barre Utilizzate */}
+            <div className="panel result-panel">
+              <div className="panel-head">
+                <div>
+                  <h3>Barre utilizzate</h3>
+                  <p>Prelevate dalla Giacenza ed avviate al taglio.</p>
                 </div>
               </div>
-
-              {/* Tabella "Richiesta Non Evasa": Totale con stessi criteri + Pulsante Aggiorna Richiesta sotto a dx */}
-              <div className="panel result-panel">
-                <div className="panel-head">
-                  <div>
-                    <h3>Richiesta Non Evasa</h3>
-                    <p>Tagli non eseguiti a causa di esaurimento della Giacenza.</p>
-                  </div>
-                </div>
-                <div className="panel-body">
-                  <div className="table-wrap">
-                    <table className="result-table">
-                      <thead>
+              <div className="panel-body">
+                <div className="table-wrap">
+                  <table className="data-table result-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          <span className="th-line1">Ø</span>
+                          <span className="th-line2">mm</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Nr.</span>
+                          <span className="th-line2">pz</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Barra</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Peso</span>
+                          <span className="th-line2">kg</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.usedByLength.length === 0 ? (
                         <tr>
-                          <th>
-                            <span className="th-line1">Ø</span>
-                            <span className="th-line2">[mm]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Numero</span>
-                            <span className="th-line2">[nr]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Taglio</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Peso</span>
-                            <span className="th-line2">[kg]</span>
-                          </th>
+                          <td colSpan={4} className="empty-state-cell">
+                            Nessuna barra utilizzata.
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {result.unmet.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="empty">
-                              Richiesta completamente evasa.
-                            </td>
-                          </tr>
-                        ) : (
-                          result.unmet.map((x, i) => (
-                            <tr key={i}>
+                      ) : (
+                        [...result.usedByLength]
+                          .sort(
+                            (a, b) =>
+                              Number(b.diameter) - Number(a.diameter) ||
+                              Number(b.length) - Number(a.length)
+                          )
+                          .map((x, idx) => (
+                            <tr key={idx}>
                               <td>{intFmt(x.diameter)}</td>
-                              <td>{intFmt(x.remaining)}</td>
+                              <td>{intFmt(x.qty)}</td>
                               <td>{fmt(x.length / 100)}</td>
-                              <td>
-                                {fmt(x.remaining * (x.length / 100) * unitWeight(x.diameter))}
-                              </td>
+                              <td>{fmt(x.weight)}</td>
                             </tr>
                           ))
-                        )}
-                        {result.unmet.length > 0 && (
-                          <tr className="total-row">
-                            <td className="total-label-cell">Totale</td>
-                            <td>{intFmt(totalUnmetPieces)}</td>
-                            <td>{fmt(totalUnmetMeters)}</td>
-                            <td>{fmt(totalUnmetWeight)}</td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-
-              {/* Tabella "Sfridi": Riga Totale con stessi criteri + Pulsante sotto a dx */}
-              <div className="panel result-panel">
-                <div className="panel-head">
-                  <div>
-                    <h3>Sfridi</h3>
-                    <p>Seleziona gli eventuali sfridi da integrare nella Giacenza attuale.</p>
-                  </div>
-                </div>
-                <div className="panel-body">
-                  <div className="table-wrap">
-                    <table className="result-table">
-                      <thead>
-                        <tr>
-                          <th>
-                            <input
-                              className="header-check"
-                              type="checkbox"
-                              checked={stockAllChecked}
-                              ref={el => {
-                                if (el) el.indeterminate = stockSomeChecked;
-                              }}
-                              onChange={() => handleToggleAllStock(allStockKeys, stockAllChecked)}
-                              disabled={stockOptions.length === 0}
-                              aria-label="Seleziona tutti gli sfridi"
-                            />
-                          </th>
-                          <th>
-                            <span className="th-line1">Ø</span>
-                            <span className="th-line2">[mm]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Numero</span>
-                            <span className="th-line2">[nr]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Lunghezza</span>
-                            <span className="th-line2">[m]</span>
-                          </th>
-                          <th>
-                            <span className="th-line1">Peso</span>
-                            <span className="th-line2">[kg]</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {stockOptions.length === 0 ? (
-                          <tr>
-                            <td colSpan={5} className="empty">
-                              Nessuno sfrido generato dal piano di taglio.
-                            </td>
-                          </tr>
-                        ) : (
-                          stockOptions.map((x, i) => {
-                            const isChecked = selectedStockKeys.has(getItemKey(i));
-                            const w = x.qty * (x.length / 100) * unitWeight(x.diameter);
-                            return (
-                              <tr key={i}>
-                                <td>
-                                  <input
-                                    className="scrap-check"
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => handleToggleStockItem(i)}
-                                    aria-label={`Seleziona sfrido Ø ${intFmt(x.diameter)}, ${intFmt(
-                                      x.qty
-                                    )} pz da ${fmt(x.length / 100)} m`}
-                                  />
-                                </td>
-                                <td>{intFmt(x.diameter)}</td>
-                                <td>{intFmt(x.qty)}</td>
-                                <td>{fmt(x.length / 100)}</td>
-                                <td>{fmt(w)}</td>
-                              </tr>
-                            );
-                          })
-                        )}
-                        {stockOptions.length > 0 && (
-                          <tr className="total-row">
-                            <td></td>
-                            <td className="total-label-cell">Totale</td>
-                            <td>{intFmt(totalScrapPieces)}</td>
-                            <td>{fmt(totalScrapMeters)}</td>
-                            <td>{fmt(totalScrapWeight)}</td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Pulsante "Aggiorna Giacenza" posizionato sotto la tabella a destra */}
-                  <div className="sfridi-footer-actions">
-                    <button
-                      className="btn primary small"
-                      type="button"
-                      onClick={() => handleTriggerUpdateStock(stockOptions)}
-                      disabled={stockOptions.length === 0}
-                    >
-                      Aggiorna Giacenza
-                    </button>
-                  </div>
+                      )}
+                      <tr className="total-row">
+                        <td>Totale</td>
+                        <td>{intFmt(totals.totalUsedBarsPieces)}</td>
+                        <td>{fmt(totals.totalUsedBarsMeters)}</td>
+                        <td>{fmt(totals.usedWeight)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </div>
 
-            {/* Modali di Conferma In-App (v. 1.47: Aggiorna Giacenza senza X e senza clic esterno) */}
-            <ConfirmModal
-              isOpen={confirmStockModalOpen}
-              title="Aggiorna Giacenza"
-              message="Gli sfridi selezionati verranno integrati nella Giacenza. Continuare?"
-              confirmText="Integra Giacenza"
-              cancelText="Annulla"
-              showCloseButton={false}
-              closeOnBackdrop={false}
-              onConfirm={() => handleConfirmStockUpdate(stockOptions)}
-              onCancel={() => setConfirmStockModalOpen(false)}
-            />
+            {/* 2. Richiesta Non Evasa */}
+            <div className="panel result-panel">
+              <div className="panel-head">
+                <div>
+                  <h3>Richiesta non evasa</h3>
+                  <p>Tagli mancanti per esaurimento Giacenza.</p>
+                </div>
+              </div>
+              <div className="panel-body">
+                <div className="table-wrap">
+                  <table className="data-table result-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          <span className="th-line1">Ø</span>
+                          <span className="th-line2">mm</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Nr.</span>
+                          <span className="th-line2">pz</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Taglio</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Peso</span>
+                          <span className="th-line2">kg</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.unmet.length === 0 ? (
+                        <tr>
+                          <td colSpan={4} className="empty-state-cell">
+                            Richiesta completamente evasa.
+                          </td>
+                        </tr>
+                      ) : (
+                        result.unmet.map((x, i) => (
+                          <tr key={i}>
+                            <td>{intFmt(x.diameter)}</td>
+                            <td>{intFmt(x.remaining)}</td>
+                            <td>{fmt(x.length / 100)}</td>
+                            <td>
+                              {fmt(
+                                x.remaining * (x.length / 100) * unitWeight(x.diameter)
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                      {result.unmet.length > 0 && (
+                        <tr className="total-row">
+                          <td>Totale</td>
+                          <td>{intFmt(totals.totalUnmetPieces)}</td>
+                          <td>{fmt(totals.totalUnmetMeters)}</td>
+                          <td>{fmt(totals.totalUnmetWeight)}</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
 
-            <ConfirmModal
-              isOpen={alertModalMessage !== null}
-              title="Selezione richiesta"
-              message={alertModalMessage || ''}
-              confirmText="OK"
-              showCancel={false}
-              onConfirm={() => setAlertModalMessage(null)}
-            />
+            {/* 3. Sfridi recuperabili + Pre-selezione intelligente */}
+            <div className="panel result-panel">
+              <div className="panel-head">
+                <div>
+                  <h3>Sfridi</h3>
+                  <p>Seleziona gli spezzoni da reintegrare in Giacenza.</p>
+                </div>
+              </div>
+              <div className="panel-body">
+                {stockOptions.length > 0 && (
+                  <div className="scrap-quick-select" aria-label="Pre-selezione rapida sfridi">
+                    <span className="scrap-quick-label">Seleziona:</span>
+                    {SCRAP_PRESELECT_THRESHOLDS.map(cm => (
+                      <button
+                        key={cm}
+                        type="button"
+                        className="btn ghost xs"
+                        onClick={() => handleSelectScrapsAbove(cm)}
+                      >
+                        ≥ {cm} cm
+                      </button>
+                    ))}
+                  </div>
+                )}
 
-            {/* Finestra Modale Esporta Piano di Taglio (PDF, Immagine, Excel) */}
-            <ExportPlanModal
-              isOpen={exportModalOpen}
-              onClose={() => setExportModalOpen(false)}
-              onExportExcel={() => {
-                setExportModalOpen(false);
-                onExportPlan();
-              }}
-              onExportPdf={() => {
-                setExportModalOpen(false);
-                exportDiagramsAsPdf(operations, result, onToast || (() => {}));
-              }}
-              onExportPng={() => {
-                setExportModalOpen(false);
-                exportDiagramsAsPng(operations, result, onToast || (() => {}));
-              }}
-            />
+                <div className="table-wrap">
+                  <table className="data-table result-table">
+                    <thead>
+                      <tr>
+                        <th>
+                          <input
+                            className="table-checkbox"
+                            type="checkbox"
+                            checked={stockAllChecked}
+                            ref={el => {
+                              if (el) el.indeterminate = stockSomeChecked;
+                            }}
+                            onChange={() =>
+                              handleToggleAllStock(allStockKeys, stockAllChecked)
+                            }
+                            disabled={stockOptions.length === 0}
+                            aria-label="Seleziona tutti gli sfridi"
+                          />
+                        </th>
+                        <th>
+                          <span className="th-line1">Ø</span>
+                          <span className="th-line2">mm</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Nr.</span>
+                          <span className="th-line2">pz</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Lung.</span>
+                          <span className="th-line2">m</span>
+                        </th>
+                        <th>
+                          <span className="th-line1">Peso</span>
+                          <span className="th-line2">kg</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {stockOptions.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="empty-state-cell">
+                            Nessuno sfrido generato dal piano di taglio.
+                          </td>
+                        </tr>
+                      ) : (
+                        stockOptions.map((x, i) => {
+                          const isChecked = selectedStockKeys.has(getItemKey(i));
+                          const w = x.qty * (x.length / 100) * unitWeight(x.diameter);
+                          return (
+                            <tr key={i} className={isChecked ? 'row-selected' : ''}>
+                              <td>
+                                <input
+                                  className="table-checkbox"
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={() => handleToggleStockItem(i)}
+                                  aria-label={`Seleziona sfrido Ø ${intFmt(x.diameter)}, ${intFmt(
+                                    x.qty
+                                  )} pz da ${fmt(x.length / 100)} m`}
+                                />
+                              </td>
+                              <td>{intFmt(x.diameter)}</td>
+                              <td>{intFmt(x.qty)}</td>
+                              <td>{fmt(x.length / 100)}</td>
+                              <td>{fmt(w)}</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                      {stockOptions.length > 0 && (
+                        <tr className="total-row">
+                          <td />
+                          <td>Totale</td>
+                          <td>{intFmt(totals.totalScrapPieces)}</td>
+                          <td>{fmt(totals.totalScrapMeters)}</td>
+                          <td>{fmt(totals.totalScrapWeight)}</td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="panel-footer-actions">
+                  <button
+                    className="btn primary small"
+                    type="button"
+                    onClick={handleTriggerUpdateStock}
+                    disabled={stockOptions.length === 0}
+                  >
+                    Integra in Giacenza
+                    {selectedStockKeys.size > 0 ? ` (${selectedStockKeys.size})` : ''}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
-        );
-      })()}
+
+          <ConfirmModal
+            isOpen={confirmStockModalOpen}
+            title="Aggiorna Giacenza"
+            message="Gli sfridi selezionati verranno integrati nella Giacenza attuale. Continuare?"
+            confirmText="Integra Giacenza"
+            cancelText="Annulla"
+            showCloseButton={false}
+            closeOnBackdrop={false}
+            onConfirm={handleConfirmStockUpdate}
+            onCancel={() => setConfirmStockModalOpen(false)}
+          />
+
+          <ConfirmModal
+            isOpen={alertModalMessage !== null}
+            title="Selezione richiesta"
+            message={alertModalMessage || ''}
+            confirmText="OK"
+            showCancel={false}
+            onConfirm={() => setAlertModalMessage(null)}
+          />
+
+          <ExportPlanModal
+            isOpen={exportModalOpen}
+            onClose={() => setExportModalOpen(false)}
+            onExportExcel={() => {
+              setExportModalOpen(false);
+              onExportPlan();
+            }}
+            onDownloadPdf={() => {
+              setExportModalOpen(false);
+              downloadDiagramsPdf(
+                operationalPlan.rows,
+                result,
+                onToast || (() => {}),
+                projectName
+              );
+            }}
+            onPrintPdf={() => {
+              setExportModalOpen(false);
+              exportDiagramsAsPdf(
+                operationalPlan.rows,
+                result,
+                onToast || (() => {}),
+                projectName
+              );
+            }}
+            onExportPng={() => {
+              setExportModalOpen(false);
+              exportDiagramsAsPng(
+                operationalPlan.rows,
+                result,
+                onToast || (() => {}),
+                projectName
+              );
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 };

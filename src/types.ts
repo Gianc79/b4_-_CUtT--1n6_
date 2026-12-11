@@ -106,9 +106,13 @@ export interface OperationalRow {
   barCount: number;
 }
 
+export type ThemeMode = 'light' | 'dark';
+
 export interface AppState {
   schemaVersion: number;
+  projectName?: string;
   stockDetail: MasterRow[];
   demandDetail: MasterRow[];
   result: OptimizationResult | null;
+  completedOperationKeys?: string[];
 }
