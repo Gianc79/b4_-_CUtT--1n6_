@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MasterRow } from '../types';
 import { fmt, inputNumber } from '../utils/math';
-import { CheckIcon, ChevronDownIcon, OfficeFilterIcon } from './OfficeIcons';
+import { ChevronDownIcon, OfficeFilterIcon } from './OfficeIcons';
 
 interface DiameterFilterProps {
   rows: MasterRow[];
-  selectedDiameter: number | 'all';
-  onSelectDiameter: (dia: number | 'all') => void;
+  selectedDiameters: number[];
+  onSelectDiameters: (dias: number[]) => void;
   id?: string;
 }
 
@@ -18,24 +18,35 @@ interface DiameterSummary {
 
 export const DiameterFilter: React.FC<DiameterFilterProps> = ({
   rows,
-  selectedDiameter,
-  onSelectDiameter,
+  selectedDiameters,
+  onSelectDiameters,
   id = 'diameter-filter-select',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; width: number } | null>(
+    null
+  );
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const selectedSet = useMemo(() => new Set(selectedDiameters), [selectedDiameters]);
+  const sortedSelected = useMemo(
+    () => [...selectedDiameters].sort((a, b) => a - b),
+    [selectedDiameters]
+  );
 
   const updatePopoverPosition = () => {
     const btn = triggerRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
     const vw = window.innerWidth || document.documentElement.clientWidth;
-    const width = Math.min(312, vw - 24);
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const width = Math.min(324, vw - 24);
     const maxLeft = Math.max(12, vw - width - 12);
     const left = Math.max(12, Math.min(rect.left, maxLeft));
-    const top = rect.bottom + 8;
+    const estimatedHeight = 320;
+    const preferBelow = rect.bottom + 8 + estimatedHeight <= vh - 12;
+    const top = preferBelow ? rect.bottom + 8 : Math.max(12, rect.top - estimatedHeight - 8);
     setPopoverPos({ top, left, width });
   };
 
@@ -59,8 +70,10 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
       }
     }
 
-    if (selectedDiameter !== 'all' && !map.has(selectedDiameter)) {
-      map.set(selectedDiameter, { count: 0, meters: 0 });
+    for (const d of selectedDiameters) {
+      if (!map.has(d)) {
+        map.set(d, { count: 0, meters: 0 });
+      }
     }
 
     const list: DiameterSummary[] = Array.from(map.entries())
@@ -72,7 +85,7 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
       }));
 
     return { summaries: list, totalValid: valid, totalMeters: metersSum };
-  }, [rows, selectedDiameter]);
+  }, [rows, selectedDiameters]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -100,15 +113,24 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
     };
   }, [isOpen]);
 
-  const isFiltered = selectedDiameter !== 'all';
-  const activeCount =
-    selectedDiameter === 'all'
-      ? totalValid
-      : summaries.find(s => s.diameter === selectedDiameter)?.count ?? 0;
+  const isFiltered = selectedDiameters.length > 0;
+  const activeCount = useMemo(() => {
+    if (!isFiltered) return totalValid;
+    return summaries.reduce((sum, s) => (selectedSet.has(s.diameter) ? sum + s.count : sum), 0);
+  }, [isFiltered, totalValid, summaries, selectedSet]);
 
-  const handleSelect = (val: number | 'all') => {
-    onSelectDiameter(val);
-    setIsOpen(false);
+  const handleToggleDiameter = (dia: number) => {
+    const next = new Set(selectedDiameters);
+    if (next.has(dia)) {
+      next.delete(dia);
+    } else {
+      next.add(dia);
+    }
+    onSelectDiameters(Array.from(next).sort((a, b) => a - b));
+  };
+
+  const handleSelectAll = () => {
+    onSelectDiameters([]);
   };
 
   return (
@@ -126,37 +148,59 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
             if (!isOpen) updatePopoverPosition();
             setIsOpen(prev => !prev);
           }}
-          aria-haspopup="listbox"
+          aria-haspopup="dialog"
           aria-expanded={isOpen}
           aria-label="Filtra per diametro"
-          title="Filtra tabella per diametro"
+          title="Filtra tabella per uno o più diametri"
         >
           <OfficeFilterIcon size={16} />
           <span className="diameter-filter-trigger-text">
-            {isFiltered ? `Ø ${selectedDiameter} mm` : 'Tutti i Ø'}
+            {isFiltered ? `Filtri Ø` : 'Filtra Ø'}
           </span>
           <span className="diameter-filter-trigger-count">({activeCount})</span>
           <ChevronDownIcon size={15} className="diameter-filter-chevron" />
         </button>
+      </div>
 
-        {isFiltered && (
-          <button
-            type="button"
-            className="diameter-filter-clear-btn"
-            onClick={() => handleSelect('all')}
-            title="Mostra tutti i diametri"
-            aria-label="Rimuovi filtro diametro"
-          >
-            ×
-          </button>
+      {/* Etichette delle opzioni selezionate nella fascia dedicata */}
+      <div className="diameter-selected-tags" aria-label="Diametri filtrati">
+        {!isFiltered ? (
+          <span className="diameter-selected-all-hint">Tutti i diametri</span>
+        ) : (
+          <>
+            {sortedSelected.map(dia => (
+              <span key={dia} className="diameter-selected-tag">
+                <span>Ø {dia} mm</span>
+                <button
+                  type="button"
+                  className="diameter-tag-remove"
+                  onClick={() => handleToggleDiameter(dia)}
+                  aria-label={`Rimuovi filtro Ø ${dia} mm`}
+                  title={`Rimuovi Ø ${dia} mm`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {sortedSelected.length > 1 && (
+              <button
+                type="button"
+                className="diameter-tags-clear-link"
+                onClick={handleSelectAll}
+                title="Mostra tutti i diametri"
+              >
+                Tutti
+              </button>
+            )}
+          </>
         )}
       </div>
 
       {isOpen && popoverPos && (
         <div
           className="diameter-popover"
-          role="listbox"
-          aria-label="Seleziona diametro da filtrare"
+          role="dialog"
+          aria-label="Seleziona uno o più diametri da filtrare"
           style={{
             top: `${popoverPos.top}px`,
             left: `${popoverPos.left}px`,
@@ -171,51 +215,45 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            role="option"
-            aria-selected={selectedDiameter === 'all'}
-            className={`diameter-popover-all ${selectedDiameter === 'all' ? 'active' : ''}`}
-            onClick={() => handleSelect('all')}
-          >
+          <label className={`diameter-popover-all ${!isFiltered ? 'active' : ''}`}>
+            <input
+              type="checkbox"
+              className="table-checkbox diameter-option-checkbox"
+              checked={!isFiltered}
+              onChange={handleSelectAll}
+            />
             <div className="diameter-popover-all-info">
               <span className="diameter-popover-all-label">Tutti i diametri</span>
               <span className="diameter-popover-all-meta">
                 {totalValid} {totalValid === 1 ? 'voce' : 'voci'} · {fmt(totalMeters)} m
               </span>
             </div>
-            {selectedDiameter === 'all' && (
-              <span className="diameter-popover-check" aria-hidden="true">
-                <CheckIcon size={15} />
-              </span>
-            )}
-          </button>
+          </label>
 
           {summaries.length > 0 ? (
             <div className="diameter-popover-grid">
               {summaries.map(item => {
-                const isActive = selectedDiameter === item.diameter;
+                const isActive = selectedSet.has(item.diameter);
                 return (
-                  <button
+                  <label
                     key={item.diameter}
-                    type="button"
-                    role="option"
-                    aria-selected={isActive}
                     className={`diameter-popover-option ${isActive ? 'active' : ''}`}
-                    onClick={() => handleSelect(item.diameter)}
                   >
                     <div className="diameter-option-top">
-                      <span className="diameter-option-dia">Ø {item.diameter}</span>
-                      {isActive && (
-                        <span className="diameter-popover-check" aria-hidden="true">
-                          <CheckIcon size={13} />
-                        </span>
-                      )}
+                      <span className="diameter-option-check-label">
+                        <input
+                          type="checkbox"
+                          className="table-checkbox diameter-option-checkbox"
+                          checked={isActive}
+                          onChange={() => handleToggleDiameter(item.diameter)}
+                        />
+                        <span className="diameter-option-dia">Ø {item.diameter}</span>
+                      </span>
                     </div>
                     <span className="diameter-option-meta">
                       {item.count} {item.count === 1 ? 'voce' : 'voci'} · {fmt(item.meters)} m
                     </span>
-                  </button>
+                  </label>
                 );
               })}
             </div>
@@ -224,6 +262,24 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
               Nessun diametro valido presente in tabella.
             </div>
           )}
+
+          <div className="diameter-popover-foot">
+            <button
+              type="button"
+              className="btn xs ghost"
+              onClick={handleSelectAll}
+              disabled={!isFiltered}
+            >
+              Azzera
+            </button>
+            <button
+              type="button"
+              className="btn xs primary"
+              onClick={() => setIsOpen(false)}
+            >
+              Applica
+            </button>
+          </div>
         </div>
       )}
     </div>

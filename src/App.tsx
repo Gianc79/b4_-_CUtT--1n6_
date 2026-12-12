@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { AppState, MasterRow, SortLevel, ThemeMode } from './types';
 import {
   blankMaster,
@@ -34,9 +34,14 @@ import { StatusBar } from '@capacitor/status-bar';
 import { ConfirmModal } from './components/ConfirmModal';
 import { ExitConfirmModal } from './components/ExitConfirmModal';
 import { OfficeExcelImportIcon, OfficePlayOptimizeIcon } from './components/OfficeIcons';
+import { SplashScreen } from './components/SplashScreen';
 import { animateScrollTop, useKeyboardScroll } from './hooks/useKeyboardScroll';
 
 export const App: React.FC = () => {
+  const [showSplash, setShowSplash] = useState<boolean>(true);
+  const handleSplashFinish = useCallback(() => {
+    setShowSplash(false);
+  }, []);
   const [state, setState] = useState<AppState>(() => loadState());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [activeTab, setActiveTab] = useState<TabType>('stock');
@@ -64,8 +69,8 @@ export const App: React.FC = () => {
     demandDetail: null,
   });
   const [showExitModal, setShowExitModal] = useState<boolean>(false);
-  const [stockFilterDiameter, setStockFilterDiameter] = useState<number | 'all'>('all');
-  const [demandFilterDiameter, setDemandFilterDiameter] = useState<number | 'all'>('all');
+  const [stockFilterDiameters, setStockFilterDiameters] = useState<number[]>([]);
+  const [demandFilterDiameters, setDemandFilterDiameters] = useState<number[]>([]);
 
   // Modalità smartphone orizzontale (Landscape mobile): auto-hide barre a scroll
   const [isLandscapeMobile, setIsLandscapeMobile] = useState<boolean>(false);
@@ -276,15 +281,24 @@ export const App: React.FC = () => {
     };
   }, [isLandscapeMobile]);
 
-  const activeFilterDiameter: number | 'all' = useMemo(() => {
-    if (demandFilterDiameter !== 'all') return demandFilterDiameter;
-    if (stockFilterDiameter !== 'all') return stockFilterDiameter;
-    return 'all';
-  }, [demandFilterDiameter, stockFilterDiameter]);
+  const activeFilterDiameters: number[] = useMemo(() => {
+    if (demandFilterDiameters.length > 0) return demandFilterDiameters;
+    if (stockFilterDiameters.length > 0) return stockFilterDiameters;
+    return [];
+  }, [demandFilterDiameters, stockFilterDiameters]);
+
+  const filterRowsByDiameters = (rows: MasterRow[], diameters: number[]): MasterRow[] => {
+    if (diameters.length === 0) return rows;
+    const allowed = new Set(diameters);
+    return rows.filter(r => {
+      const d = inputNumber(r.diameter);
+      return d !== null && allowed.has(d);
+    });
+  };
 
   const handleClearActiveFilter = () => {
-    setStockFilterDiameter('all');
-    setDemandFilterDiameter('all');
+    setStockFilterDiameters([]);
+    setDemandFilterDiameters([]);
     showToast('Filtro diametri rimosso');
   };
 
@@ -385,27 +399,26 @@ export const App: React.FC = () => {
 
   const handleOptimize = () => {
     try {
-      const effectiveDemand =
-        activeFilterDiameter !== 'all'
-          ? state.demandDetail.filter(r => inputNumber(r.diameter) === activeFilterDiameter)
-          : state.demandDetail;
-
-      const effectiveStock =
-        activeFilterDiameter !== 'all'
-          ? state.stockDetail.filter(r => inputNumber(r.diameter) === activeFilterDiameter)
-          : state.stockDetail;
+      const hasActiveFilter = activeFilterDiameters.length > 0;
+      const effectiveDemand = filterRowsByDiameters(state.demandDetail, activeFilterDiameters);
+      const effectiveStock = filterRowsByDiameters(state.stockDetail, activeFilterDiameters);
 
       const hasValidDemand = effectiveDemand.some(
         r => (inputNumber(r.qty) || 0) > 0 && (inputNumber(r.length) || 0) > 0
       );
 
       if (!hasValidDemand) {
+        const filterSummary =
+          activeFilterDiameters.length === 1
+            ? `Nessun record per il diametro Ø ${activeFilterDiameters[0]} mm presente nella Richiesta.`
+            : `Nessun record per i diametri filtrati (${activeFilterDiameters
+                .map(d => `Ø ${d}`)
+                .join(', ')} mm) presente nella Richiesta.`;
         setOptimizationOutcomeModal({
           title: 'Ottimizzazione non eseguita',
-          message:
-            activeFilterDiameter !== 'all'
-              ? `Nessun record per il diametro Ø ${activeFilterDiameter} mm presente nella Richiesta.`
-              : 'La Richiesta è vuota: inserisci almeno un pezzo da tagliare.',
+          message: hasActiveFilter
+            ? filterSummary
+            : 'La Richiesta è vuota: inserisci almeno un pezzo da tagliare.',
         });
         return;
       }
@@ -766,7 +779,7 @@ export const App: React.FC = () => {
                   <>
                     Gestisci la Giacenza delle barre disponibili in magazzino.
                     <br />
-                    Puoi importare o esportare i dati in formato Excel (.xlsx).
+                    Puoi importare dati da Excel (integrandoli o sostituendoli a quelli esistenti) o esportare i dati relativi ai diametri filtrati.
                   </>
                 }
                 rows={state.stockDetail}
@@ -774,11 +787,16 @@ export const App: React.FC = () => {
                 onOpenSort={() => setSortKind('stockDetail')}
                 onImportXls={f => handleImportXls(f, 'stockDetail')}
                 onExportXls={() =>
-                  exportMasterXls(state.stockDetail, 'giacenza', showToast, state.projectName)
+                  exportMasterXls(
+                    filterRowsByDiameters(state.stockDetail, stockFilterDiameters),
+                    'giacenza',
+                    showToast,
+                    state.projectName
+                  )
                 }
                 onToast={showToast}
-                selectedDiameter={stockFilterDiameter}
-                onSelectDiameter={setStockFilterDiameter}
+                selectedDiameters={stockFilterDiameters}
+                onSelectDiameters={setStockFilterDiameters}
               />
             )}
 
@@ -799,11 +817,16 @@ export const App: React.FC = () => {
                 onOpenSort={() => setSortKind('demandDetail')}
                 onImportXls={f => handleImportXls(f, 'demandDetail')}
                 onExportXls={() =>
-                  exportMasterXls(state.demandDetail, 'richiesta', showToast, state.projectName)
+                  exportMasterXls(
+                    filterRowsByDiameters(state.demandDetail, demandFilterDiameters),
+                    'richiesta',
+                    showToast,
+                    state.projectName
+                  )
                 }
                 onToast={showToast}
-                selectedDiameter={demandFilterDiameter}
-                onSelectDiameter={setDemandFilterDiameter}
+                selectedDiameters={demandFilterDiameters}
+                onSelectDiameters={setDemandFilterDiameters}
               />
             )}
 
@@ -823,8 +846,10 @@ export const App: React.FC = () => {
                   >
                     <OfficePlayOptimizeIcon size={15} />
                     <span>
-                      {activeFilterDiameter !== 'all'
-                        ? `Ottimizza Ø ${activeFilterDiameter} mm`
+                      {activeFilterDiameters.length === 1
+                        ? `Ottimizza Ø ${activeFilterDiameters[0]} mm`
+                        : activeFilterDiameters.length > 1
+                        ? `Ottimizza ${activeFilterDiameters.length} Ø`
                         : 'Esegui ottimizzazione'}
                     </span>
                   </button>
@@ -835,17 +860,28 @@ export const App: React.FC = () => {
                     <MasterTable
                       kind="stockDetail"
                       title="Giacenza"
-                      subtitle="Gestisci la Giacenza delle barre disponibili."
+                      subtitle={
+                        <>
+                          Gestisci la Giacenza delle barre disponibili in magazzino.
+                          <br />
+                          Puoi importare dati da Excel (integrandoli o sostituendoli a quelli esistenti) o esportare i dati relativi ai diametri filtrati.
+                        </>
+                      }
                       rows={state.stockDetail}
                       onChangeRows={handleStockChange}
                       onOpenSort={() => setSortKind('stockDetail')}
                       onImportXls={f => handleImportXls(f, 'stockDetail')}
                       onExportXls={() =>
-                        exportMasterXls(state.stockDetail, 'giacenza', showToast, state.projectName)
+                        exportMasterXls(
+                          filterRowsByDiameters(state.stockDetail, stockFilterDiameters),
+                          'giacenza',
+                          showToast,
+                          state.projectName
+                        )
                       }
                       onToast={showToast}
-                      selectedDiameter={stockFilterDiameter}
-                      onSelectDiameter={setStockFilterDiameter}
+                      selectedDiameters={stockFilterDiameters}
+                      onSelectDiameters={setStockFilterDiameters}
                     />
                   </div>
                   <div className="split-column">
@@ -859,11 +895,16 @@ export const App: React.FC = () => {
                       onOpenSort={() => setSortKind('demandDetail')}
                       onImportXls={f => handleImportXls(f, 'demandDetail')}
                       onExportXls={() =>
-                        exportMasterXls(state.demandDetail, 'richiesta', showToast, state.projectName)
+                        exportMasterXls(
+                          filterRowsByDiameters(state.demandDetail, demandFilterDiameters),
+                          'richiesta',
+                          showToast,
+                          state.projectName
+                        )
                       }
                       onToast={showToast}
-                      selectedDiameter={demandFilterDiameter}
-                      onSelectDiameter={setDemandFilterDiameter}
+                      selectedDiameters={demandFilterDiameters}
+                      onSelectDiameters={setDemandFilterDiameters}
                     />
                   </div>
                 </div>
@@ -874,7 +915,7 @@ export const App: React.FC = () => {
               <ResultsView
                 result={state.result}
                 projectName={state.projectName}
-                activeFilterDiameter={activeFilterDiameter}
+                activeFilterDiameters={activeFilterDiameters}
                 onClearActiveFilter={handleClearActiveFilter}
                 completedOperationKeys={state.completedOperationKeys || []}
                 onToggleOperationComplete={handleToggleOperationComplete}
@@ -1022,6 +1063,8 @@ export const App: React.FC = () => {
       />
 
       <Toast message={toastMessage} onDismiss={dismissToast} />
+
+      {showSplash && <SplashScreen onFinish={handleSplashFinish} />}
     </div>
   );
 };

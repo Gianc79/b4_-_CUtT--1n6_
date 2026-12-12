@@ -38,8 +38,8 @@ interface MasterTableProps {
   onImportXls: (file: File) => void;
   onExportXls: () => void;
   onToast: (msg: string) => void;
-  selectedDiameter?: number | 'all';
-  onSelectDiameter?: (dia: number | 'all') => void;
+  selectedDiameters?: number[];
+  onSelectDiameters?: (dias: number[]) => void;
 }
 
 interface DuplicateCandidate {
@@ -84,24 +84,26 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   onImportXls,
   onExportXls,
   onToast,
-  selectedDiameter: propSelectedDiameter,
-  onSelectDiameter: propOnSelectDiameter,
+  selectedDiameters: propSelectedDiameters,
+  onSelectDiameters: propOnSelectDiameters,
 }) => {
-  const [internalSelectedDiameter, setInternalSelectedDiameter] = useState<number | 'all'>('all');
-  const selectedDiameter =
-    propSelectedDiameter !== undefined ? propSelectedDiameter : internalSelectedDiameter;
-  const setSelectedDiameter = (dia: number | 'all') => {
-    if (propOnSelectDiameter) {
-      propOnSelectDiameter(dia);
+  const [internalSelectedDiameters, setInternalSelectedDiameters] = useState<number[]>([]);
+  const selectedDiameters =
+    propSelectedDiameters !== undefined ? propSelectedDiameters : internalSelectedDiameters;
+  const setSelectedDiameters = (dias: number[]) => {
+    if (propOnSelectDiameters) {
+      propOnSelectDiameters(dias);
     } else {
-      setInternalSelectedDiameter(dia);
+      setInternalSelectedDiameters(dias);
     }
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const stickySectionHeadRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const bottomActionsRef = useRef<HTMLTableSectionElement>(null);
+  const [stickyHeadHeight, setStickyHeadHeight] = useState<number>(56);
 
   const lastAddedRowIdRef = useRef<string | null>(null);
   const lastEnterTimestampRef = useRef<number>(0);
@@ -109,6 +111,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   const skipDiaBlurCheckRef = useRef<string | null>(null);
 
   const [clearTableModalOpen, setClearTableModalOpen] = useState(false);
+  const [deleteSelectedModalOpen, setDeleteSelectedModalOpen] = useState(false);
   const [duplicateCandidate, setDuplicateCandidate] = useState<DuplicateCandidate | null>(null);
   const [focusedDiaRowId, setFocusedDiaRowId] = useState<string | null>(null);
 
@@ -161,7 +164,27 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
   useEffect(() => {
     setSelectedRowIds(new Set());
-  }, [selectedDiameter]);
+  }, [selectedDiameters]);
+
+  // Misura dinamica dell'altezza del titolo sticky per agganciare perfettamente l'intestazione tabella
+  useEffect(() => {
+    const headEl = stickySectionHeadRef.current;
+    if (!headEl) return;
+
+    const updateHeight = () => {
+      const h = Math.round(headEl.getBoundingClientRect().height);
+      if (h > 0) setStickyHeadHeight(h);
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateHeight);
+      observer.observe(headEl);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, []);
 
   /**
    * Mantiene la nuova riga e il pulsante "Aggiungi riga" visibili nell'area attiva
@@ -187,7 +210,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       animateScrollTop(scrollEl, scrollEl.scrollTop + delta, 280);
     } else if (rowEl) {
       const rowRect = rowEl.getBoundingClientRect();
-      const visibleTop = scrollRect.top + 16;
+      const visibleTop = scrollRect.top + stickyHeadHeight + 48;
       if (rowRect.top < visibleTop) {
         animateScrollTop(scrollEl, scrollEl.scrollTop + (rowRect.top - visibleTop), 260);
       }
@@ -207,16 +230,18 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     });
   }, [rows]);
 
-  const isFiltered = selectedDiameter !== 'all';
+  const isFiltered = selectedDiameters.length > 0;
+  const singleFilteredDiameter = selectedDiameters.length === 1 ? selectedDiameters[0] : null;
+  const isDiaLocked = singleFilteredDiameter !== null;
 
-  const effectiveRows = useMemo(
-    () =>
-      rows.filter(r => {
-        if (!isFiltered) return true;
-        return inputNumber(r.diameter) === selectedDiameter;
-      }),
-    [rows, isFiltered, selectedDiameter]
-  );
+  const effectiveRows = useMemo(() => {
+    if (!isFiltered) return rows;
+    const allowed = new Set(selectedDiameters);
+    return rows.filter(r => {
+      const d = inputNumber(r.diameter);
+      return d !== null && allowed.has(d);
+    });
+  }, [rows, isFiltered, selectedDiameters]);
 
   const { statsMeters, statsWeight, statsPieces, validRowCount } = useMemo(() => {
     let meters = 0;
@@ -326,7 +351,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
   const handleCellChange = (id: string, field: 'diameter' | 'qty' | 'length', val: string) => {
     if (field === 'diameter') {
-      if (isFiltered) return;
+      if (isDiaLocked) return;
       const digitsOnly = val.replace(/\D/g, '').slice(0, 2);
       const updated = rows.map(r => (r.id === id ? { ...r, diameter: digitsOnly } : r));
       onChangeRows(updated);
@@ -341,7 +366,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     id: string,
     currentVal: string
   ) => {
-    if (isFiltered) return;
+    if (isDiaLocked) return;
     document.body.classList.add('keyboard-input-open');
     cellPreviousValuesRef.current[`${id}_diameter`] = currentVal;
     setFocusedDiaRowId(id);
@@ -487,10 +512,13 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   };
 
   const getDefaultDiameterForNewRow = (preferredRow?: MasterRow): string => {
-    if (isFiltered) return String(selectedDiameter);
+    if (singleFilteredDiameter !== null) return String(singleFilteredDiameter);
     if (preferredRow) {
       const prefD = inputNumber(preferredRow.diameter);
       if (validDiameter(prefD)) return String(prefD);
+    }
+    if (selectedDiameters.length > 0) {
+      return String(selectedDiameters[0]);
     }
     for (let i = rows.length - 1; i >= 0; i--) {
       const d = inputNumber(rows[i].diameter);
@@ -563,7 +591,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     // mantenendo sempre aperta la tastiera numerica su smartphone.
     if (rowIndex < effectiveRows.length - 1) {
       const nextRow = effectiveRows[rowIndex + 1];
-      const targetField: 'diameter' | 'qty' = isFiltered ? 'qty' : 'diameter';
+      const targetField: 'diameter' | 'qty' = isDiaLocked ? 'qty' : 'diameter';
       if (targetField === 'diameter') {
         flushSync(() => {
           setFocusedDiaRowId(nextRow.id);
@@ -582,7 +610,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       newRow.diameter = inheritedDiameter;
     }
 
-    const targetField: 'diameter' | 'qty' = isFiltered ? 'qty' : 'diameter';
+    const targetField: 'diameter' | 'qty' = isDiaLocked ? 'qty' : 'diameter';
     flushSync(() => {
       onChangeRows([...rows, newRow]);
       if (targetField === 'diameter') {
@@ -599,8 +627,10 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       activeEl.blur();
     }
     const newRow = blankMaster();
-    if (isFiltered) {
-      newRow.diameter = String(selectedDiameter);
+    if (singleFilteredDiameter !== null) {
+      newRow.diameter = String(singleFilteredDiameter);
+    } else if (selectedDiameters.length > 0) {
+      newRow.diameter = String(selectedDiameters[0]);
     }
     lastAddedRowIdRef.current = newRow.id;
     onChangeRows([...rows, newRow]);
@@ -685,9 +715,23 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     }
   };
 
-  const handleDeleteSelected = () => {
+  const handleRequestDeleteSelected = () => {
     if (selectedRowIds.size === 0) return;
+    setDeleteSelectedModalOpen(true);
+  };
+
+  const handleConfirmDeleteSelected = () => {
+    if (selectedRowIds.size === 0) {
+      setDeleteSelectedModalOpen(false);
+      return;
+    }
     handleDeleteRowIds(new Set(selectedRowIds));
+    setSelectedRowIds(new Set());
+    setDeleteSelectedModalOpen(false);
+    setIsSelectionMode(false);
+  };
+
+  const handleCancelSelectionMode = () => {
     setSelectedRowIds(new Set());
     setIsSelectionMode(false);
   };
@@ -767,7 +811,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       r => r.qty.trim() !== '' || r.length.trim() !== '' || r.diameter.trim() !== ''
     ).length;
 
-    if (selectedDiameter === 'all') {
+    if (!isFiltered) {
       onChangeRows([blankMaster()]);
       setClearTableModalOpen(false);
       setIsSelectionMode(false);
@@ -778,7 +822,11 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         onToast('Tabella svuotata');
       }
     } else {
-      const remaining = rows.filter(r => inputNumber(r.diameter) !== selectedDiameter);
+      const selectedSet = new Set(selectedDiameters);
+      const remaining = rows.filter(r => {
+        const d = inputNumber(r.diameter);
+        return d === null || !selectedSet.has(d);
+      });
       const updated = remaining.length > 0 ? remaining : [blankMaster()];
       onChangeRows(updated);
       setClearTableModalOpen(false);
@@ -787,7 +835,11 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       if (prevCount > 0) {
         registerUndoBatch(previousSnapshot, prevCount);
       } else {
-        onToast(`Eliminati Ø ${selectedDiameter} mm`);
+        onToast(
+          singleFilteredDiameter !== null
+            ? `Eliminati Ø ${singleFilteredDiameter} mm`
+            : 'Elementi filtrati eliminati'
+        );
       }
     }
   };
@@ -804,15 +856,32 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     e.target.value = '';
   };
 
-  const clearModalTitle =
-    selectedDiameter === 'all'
-      ? 'Svuota tabella'
-      : `Elimina elementi Ø ${selectedDiameter} mm`;
+  const sortedFilterList = useMemo(
+    () => [...selectedDiameters].sort((a, b) => a - b),
+    [selectedDiameters]
+  );
 
-  const clearModalMessage =
-    selectedDiameter === 'all'
-      ? 'Gli elementi della tabella stanno per essere eliminati definitivamente. Continuare?'
-      : `Gli elementi della tabella con diametro Ø ${selectedDiameter} mm stanno per essere eliminati definitivamente. Continuare?`;
+  const clearModalTitle = !isFiltered
+    ? 'Svuota tabella'
+    : singleFilteredDiameter !== null
+    ? `Elimina elementi Ø ${singleFilteredDiameter} mm`
+    : `Elimina elementi (${sortedFilterList.length} Ø)`;
+
+  const clearModalMessage = !isFiltered
+    ? 'Gli elementi della tabella stanno per essere eliminati definitivamente. Continuare?'
+    : singleFilteredDiameter !== null
+    ? `Gli elementi della tabella con diametro Ø ${singleFilteredDiameter} mm stanno per essere eliminati definitivamente. Continuare?`
+    : `Gli elementi della tabella con i diametri selezionati (${sortedFilterList
+        .map(d => `Ø ${d}`)
+        .join(', ')} mm) stanno per essere eliminati definitivamente. Continuare?`;
+
+  const deleteSelectedTitle =
+    selectedRowIds.size === 1 ? 'Elimina elemento' : 'Elimina elementi';
+
+  const deleteSelectedMessage =
+    selectedRowIds.size === 1
+      ? 'L’elemento selezionato sta per essere eliminato definitivamente. Continuare?'
+      : `I ${selectedRowIds.size} elementi selezionati stanno per essere eliminati definitivamente. Continuare?`;
 
   const coverageIssues = stockCoverage.filter(c => c.status !== 'ok');
   const sectionKind = kind === 'stockDetail' ? 'stock' : 'demand';
@@ -820,12 +889,17 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   return (
     <section
       ref={sectionRef}
-      className="page active"
+      className="page active master-page"
       id={`page-${kind}`}
       data-section={sectionKind}
+      style={
+        {
+          '--master-sticky-top': `${Math.max(0, stickyHeadHeight - 1)}px`,
+        } as React.CSSProperties
+      }
     >
-      {/* Testata sezione: Titolo + Info a sx, Azioni dati (Importa XLS, Esporta XLS) a dx */}
-      <div className="section-head">
+      {/* Testata sezione fissa allo scroll: Titolo + Info a sx, Azioni dati (Importa XLS, Esporta XLS) a dx */}
+      <div ref={stickySectionHeadRef} className="section-head master-section-head">
         <div className="section-title-with-info">
           <h2>{title}</h2>
           <InfoTooltip content={subtitle} label={`Informazioni su ${title}`} />
@@ -839,7 +913,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Importa file Excel (.xlsx)"
             aria-label="Importa da Excel"
           >
-            <OfficeExcelImportIcon size={24} />
+            <OfficeExcelImportIcon size={28} />
             <span className="tool-btn-label">Importa</span>
           </button>
           <button
@@ -849,7 +923,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             title="Esporta file Excel (.xlsx)"
             aria-label="Esporta in Excel"
           >
-            <OfficeExcelExportIcon size={24} />
+            <OfficeExcelExportIcon size={28} />
             <span className="tool-btn-label">Esporta</span>
           </button>
           <input
@@ -862,12 +936,16 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         </div>
       </div>
 
-      {/* KPI essenziali: Sviluppo e Peso con allineamento verticale sincronizzato dei 2 valori principali */}
+      {/* KPI essenziali: Sviluppo e Peso con sfondo tenue sfumato */}
       <div className="kpi-grid kpi-grid-2">
         <div className="kpi-card">
           <div className="kpi-card-head">
             <span className="kpi-label">
-              {isFiltered ? `Sviluppo Ø ${selectedDiameter} mm` : 'Sviluppo complessivo'}
+              {singleFilteredDiameter !== null
+                ? `Sviluppo Ø ${singleFilteredDiameter} mm`
+                : isFiltered
+                ? `Sviluppo (${sortedFilterList.length} Ø)`
+                : 'Sviluppo complessivo'}
             </span>
             <span className="kpi-icon-wrap" aria-hidden="true">
               <OfficeRulerIcon size={18} />
@@ -885,7 +963,11 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         <div className="kpi-card">
           <div className="kpi-card-head">
             <span className="kpi-label">
-              {isFiltered ? `Peso Ø ${selectedDiameter} mm` : 'Peso totale acciaio'}
+              {singleFilteredDiameter !== null
+                ? `Peso Ø ${singleFilteredDiameter} mm`
+                : isFiltered
+                ? `Peso (${sortedFilterList.length} Ø)`
+                : 'Peso totale acciaio'}
             </span>
             <span className="kpi-icon-wrap" aria-hidden="true">
               <OfficeWeightIcon size={18} />
@@ -938,6 +1020,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
       {/* Pannello Tabella Dati */}
       <div className="panel master-panel">
+        {/* Fascia 1: Titolo Elenco + Azioni Ordina e Cestino */}
         <div className="panel-head master-panel-head">
           <div className="panel-head-top-row">
             <h3>{kind === 'stockDetail' ? 'Elenco Giacenza' : 'Elenco Richiesta'}</h3>
@@ -973,57 +1056,49 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                     ×
                   </span>
                 ) : (
-                  <OfficeTrashIcon size={19} />
+                  <OfficeTrashIcon size={25} />
                 )}
               </button>
             </div>
           </div>
-
-          <div className="panel-head-filter-row">
-            <DiameterFilter
-              rows={rows}
-              selectedDiameter={selectedDiameter}
-              onSelectDiameter={setSelectedDiameter}
-              id={`diameter-filter-${kind}`}
-            />
-          </div>
         </div>
 
-        {/* Barra contestuale di selezione multipla / svuotamento */}
+        {/* Fascia 2 dedicata: Casella filtro diametri + Etichette opzioni selezionate */}
+        <div className="diameter-filter-bar" role="region" aria-label="Filtro diametri">
+          <DiameterFilter
+            rows={rows}
+            selectedDiameters={selectedDiameters}
+            onSelectDiameters={setSelectedDiameters}
+            id={`diameter-filter-${kind}`}
+          />
+        </div>
+
+        {/* Barra contestuale di eliminazione su una sola riga (3 pulsanti) */}
         {isSelectionMode && (
           <div className="selection-action-bar" role="region" aria-label="Azioni eliminazione righe">
-            <div className="selection-bar-left">
-              <label className="selection-select-all">
-                <input
-                  type="checkbox"
-                  className="table-checkbox"
-                  checked={allVisibleSelected}
-                  onChange={handleToggleSelectAllVisible}
-                />
-                <span>
-                  {selectedRowIds.size > 0
-                    ? `${selectedRowIds.size} ${selectedRowIds.size === 1 ? 'selezionata' : 'selezionate'}`
-                    : 'Seleziona tutto'}
-                </span>
-              </label>
-            </div>
-
-            <div className="selection-bar-right">
+            <div className="selection-bar-actions">
               <button
                 type="button"
-                className="btn xs btn-danger-bg"
-                onClick={handleDeleteSelected}
+                className="btn xs btn-danger-bg selection-action-btn"
+                onClick={handleRequestDeleteSelected}
                 disabled={selectedRowIds.size === 0}
               >
                 Elimina ({selectedRowIds.size})
               </button>
               <button
                 type="button"
-                className="btn xs ghost selection-clear-all-btn"
+                className="btn xs ghost selection-clear-all-btn selection-action-btn"
                 onClick={() => setClearTableModalOpen(true)}
                 disabled={isTableEmpty}
               >
                 Svuota tutto
+              </button>
+              <button
+                type="button"
+                className="btn xs neutral selection-cancel-btn selection-action-btn"
+                onClick={handleCancelSelectionMode}
+              >
+                Annulla
               </button>
             </div>
           </div>
@@ -1158,7 +1233,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                       <td>
                         <input
                           className={`cell-input cell-dia-input ${
-                            isFiltered ? 'cell-input-readonly' : ''
+                            isDiaLocked ? 'cell-input-readonly' : ''
                           }`.trim()}
                           type="text"
                           inputMode="numeric"
@@ -1168,15 +1243,15 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                           aria-label={`Diametro riga ${i + 1}`}
                           value={diaDisplayValue}
                           placeholder="Ø"
-                          readOnly={isFiltered}
-                          tabIndex={isFiltered ? -1 : 0}
+                          readOnly={isDiaLocked}
+                          tabIndex={isDiaLocked ? -1 : 0}
                           autoComplete="off"
                           autoCorrect="off"
                           autoCapitalize="none"
                           spellCheck={false}
                           title={
-                            isFiltered
-                              ? `Diametro bloccato sul filtro Ø ${selectedDiameter} mm`
+                            isDiaLocked
+                              ? `Diametro bloccato sul filtro Ø ${singleFilteredDiameter} mm`
                               : 'Inserisci diametro pari (6–40 mm)'
                           }
                           onFocus={e => handleDiaFocus(e, r.id, r.diameter)}
@@ -1287,6 +1362,21 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         </div>
       )}
 
+      {/* Modale Conferma Eliminazione Singola / Multipla */}
+      <ConfirmModal
+        isOpen={deleteSelectedModalOpen}
+        title={deleteSelectedTitle}
+        message={deleteSelectedMessage}
+        confirmText="Elimina"
+        cancelText="Annulla"
+        confirmStyle="danger"
+        headerTone="blue"
+        showCloseButton={false}
+        closeOnBackdrop={false}
+        onConfirm={handleConfirmDeleteSelected}
+        onCancel={() => setDeleteSelectedModalOpen(false)}
+      />
+
       {/* Modale Svuota Tabella */}
       <ConfirmModal
         isOpen={clearTableModalOpen}
@@ -1295,6 +1385,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         confirmText="Elimina tutti"
         cancelText="Annulla"
         confirmStyle="danger"
+        headerTone="blue"
         showCloseButton={false}
         closeOnBackdrop={false}
         onConfirm={handleConfirmClearTable}

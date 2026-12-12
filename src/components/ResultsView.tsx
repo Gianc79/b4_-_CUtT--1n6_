@@ -35,7 +35,7 @@ export interface SelectedStockItem {
 interface ResultsViewProps {
   result: OptimizationResult | null;
   projectName?: string;
-  activeFilterDiameter?: number | 'all';
+  activeFilterDiameters?: number[];
   onClearActiveFilter?: () => void;
   completedOperationKeys?: string[];
   onToggleOperationComplete?: (opKey: string) => void;
@@ -56,7 +56,7 @@ export function getOperationKey(op: OperationalRow, idx: number): string {
 export const ResultsView: React.FC<ResultsViewProps> = ({
   result,
   projectName,
-  activeFilterDiameter = 'all',
+  activeFilterDiameters = [],
   onClearActiveFilter,
   completedOperationKeys = [],
   onToggleOperationComplete,
@@ -284,15 +284,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             id="optimizeBtn"
             onClick={onOptimize}
             aria-label={
-              activeFilterDiameter !== 'all'
-                ? `Esegui ottimizzazione per diametro ${activeFilterDiameter} mm`
+              activeFilterDiameters.length === 1
+                ? `Esegui ottimizzazione per diametro ${activeFilterDiameters[0]} mm`
+                : activeFilterDiameters.length > 1
+                ? `Esegui ottimizzazione per ${activeFilterDiameters.length} diametri`
                 : 'Esegui ottimizzazione'
             }
           >
             <OfficePlayOptimizeIcon size={15} />
             <span>
-              {activeFilterDiameter !== 'all'
-                ? `Ottimizza Ø ${activeFilterDiameter} mm`
+              {activeFilterDiameters.length === 1
+                ? `Ottimizza Ø ${activeFilterDiameters[0]} mm`
+                : activeFilterDiameters.length > 1
+                ? `Ottimizza ${activeFilterDiameters.length} Ø`
                 : 'Esegui ottimizzazione'}
             </span>
           </button>
@@ -315,11 +319,21 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       </div>
 
       {/* Avviso esplicito se è attivo un filtro diametro in Giacenza o Richiesta */}
-      {activeFilterDiameter !== 'all' && (
+      {activeFilterDiameters.length > 0 && (
         <div className="active-filter-notice" role="status">
           <span>
-            Filtro attivo: l&apos;ottimizzazione verrà eseguita solo sul diametro{' '}
-            <strong>Ø {activeFilterDiameter} mm</strong>.
+            Filtro attivo: l&apos;ottimizzazione verrà eseguita solo{' '}
+            {activeFilterDiameters.length === 1 ? (
+              <>
+                sul diametro <strong>Ø {activeFilterDiameters[0]} mm</strong>
+              </>
+            ) : (
+              <>
+                sui diametri{' '}
+                <strong>{activeFilterDiameters.map(d => `Ø ${d}`).join(', ')} mm</strong>
+              </>
+            )}
+            .
           </span>
           {onClearActiveFilter && (
             <button
@@ -347,8 +361,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <button className="btn primary" type="button" onClick={onOptimize}>
               <OfficePlayOptimizeIcon size={15} />
               <span>
-                {activeFilterDiameter !== 'all'
-                  ? `Ottimizza Ø ${activeFilterDiameter} mm adesso`
+                {activeFilterDiameters.length === 1
+                  ? `Ottimizza Ø ${activeFilterDiameters[0]} mm adesso`
+                  : activeFilterDiameters.length > 1
+                  ? `Ottimizza ${activeFilterDiameters.length} Ø adesso`
                   : 'Esegui ottimizzazione adesso'}
               </span>
             </button>

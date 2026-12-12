@@ -2,6 +2,7 @@
   "appId": "it.tagliobarre.app",
   "appName": "Taglio Barre",
   "webDir": "dist",
+  "backgroundColor": "#0f2942",
   "server": {
     "androidScheme": "https"
   }

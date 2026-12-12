@@ -306,6 +306,22 @@ export async function writeHandle(handle: any, content: BlobPart, type: string) 
   await writable.close();
 }
 
+let androidPickerCounter = 0;
+const androidPickerCallbacks = new Map<
+  string,
+  (status: 'saved' | 'cancelled' | 'error') => void
+>();
+
+if (typeof window !== 'undefined') {
+  (window as any).__onAndroidFilePickerResult = (callbackId: string, status: string) => {
+    const cb = androidPickerCallbacks.get(callbackId);
+    if (cb) {
+      androidPickerCallbacks.delete(callbackId);
+      cb(status === 'saved' ? 'saved' : status === 'cancelled' ? 'cancelled' : 'error');
+    }
+  };
+}
+
 export async function saveWithPicker({
   name,
   content,
@@ -321,34 +337,71 @@ export async function saveWithPicker({
   extension: string;
   startInDownloads?: boolean;
 }): Promise<{ supported: boolean; cancelled?: boolean; handle?: any }> {
-  if (
-    typeof (window as any).showSaveFilePicker !== 'function' ||
-    (window as any).AndroidFileSaver
-  ) {
+  const cleanMime = type.split(';')[0] || 'application/octet-stream';
+
+  // 1) Bridge nativo Android APK: apre la finestra di sistema (SAF ACTION_CREATE_DOCUMENT)
+  const nativeSaver = (window as any).AndroidFileSaver;
+  if (nativeSaver && typeof nativeSaver.saveFileWithPicker === 'function') {
+    try {
+      const blob = content instanceof Blob ? content : new Blob([content], { type });
+      const b64 = await blobToBase64(blob);
+      const callbackId = `ap_${Date.now()}_${++androidPickerCounter}`;
+      const status = await new Promise<'saved' | 'cancelled' | 'error'>(resolve => {
+        androidPickerCallbacks.set(callbackId, resolve);
+        try {
+          const started = nativeSaver.saveFileWithPicker(name, b64, cleanMime, callbackId);
+          if (!started) {
+            androidPickerCallbacks.delete(callbackId);
+            resolve('error');
+          }
+        } catch {
+          androidPickerCallbacks.delete(callbackId);
+          resolve('error');
+        }
+      });
+      if (status === 'cancelled') return { supported: true, cancelled: true };
+      if (status === 'saved') return { supported: true };
+    } catch {
+      // Fallback alle strategie successive
+    }
+  }
+
+  // 2) File System Access API (Chrome / Edge desktop e browser compatibili)
+  if (typeof (window as any).showSaveFilePicker !== 'function') {
     return { supported: false };
   }
-  try {
-    if (window.self !== window.top) return { supported: false };
-  } catch {
-    return { supported: false };
-  }
-  try {
-    const handle = await (window as any).showSaveFilePicker({
+
+  const picker = (window as any).showSaveFilePicker as (opts: any) => Promise<any>;
+  const typeEntry = [
+    {
+      description,
+      accept: { [cleanMime]: [extension] },
+    },
+  ];
+
+  const attemptOptions: any[] = [
+    {
       suggestedName: name,
       ...(startInDownloads ? { startIn: 'downloads' } : {}),
-      types: [
-        {
-          description,
-          accept: { [type.split(';')[0]]: [extension] },
-        },
-      ],
-    });
-    await writeHandle(handle, content, type);
-    return { supported: true, handle };
-  } catch (e: any) {
-    if (e && e.name === 'AbortError') return { supported: true, cancelled: true };
-    return { supported: false };
+      types: typeEntry,
+    },
+    ...(startInDownloads ? [{ suggestedName: name, types: typeEntry }] : []),
+    { suggestedName: name },
+  ];
+
+  for (const options of attemptOptions) {
+    try {
+      const handle = await picker(options);
+      await writeHandle(handle, content, type);
+      return { supported: true, handle };
+    } catch (e: any) {
+      if (e && e.name === 'AbortError') return { supported: true, cancelled: true };
+      if (e && e.name === 'SecurityError') return { supported: false };
+      // Se un'opzione (es. startIn) non è supportata, tenta la configurazione successiva
+    }
   }
+
+  return { supported: false };
 }
 
 export async function saveAsAppFile(state: AppState, onToast: (msg: string) => void) {

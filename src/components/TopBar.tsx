@@ -191,7 +191,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-haspopup="menu"
               title="File, Commessa e Tema"
             >
-              <MenuDotsIcon size={20} />
+              <MenuDotsIcon size={26} />
             </button>
 
             {menuOpen && (
@@ -290,7 +290,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             title="Esci dall'app"
             aria-label="Esci dall'app"
           >
-            <OfficeExitIcon size={20} />
+            <OfficeExitIcon size={26} />
           </button>
 
           <input

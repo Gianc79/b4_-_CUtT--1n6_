@@ -7,6 +7,7 @@ export interface ConfirmModalProps {
   confirmText?: string;
   cancelText?: string;
   confirmStyle?: 'danger' | 'primary';
+  headerTone?: 'default' | 'blue';
   showCancel?: boolean;
   showCloseButton?: boolean;
   closeOnBackdrop?: boolean;
@@ -22,12 +23,12 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   confirmText = 'OK',
   cancelText = 'Annulla',
   confirmStyle = 'primary',
+  headerTone = 'default',
   showCancel = true,
   showCloseButton = true,
   closeOnBackdrop = true,
   onConfirm,
   onCancel,
-  isDuplicatePrompt = false,
 }) => {
   if (!isOpen) return null;
 
@@ -49,7 +50,9 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         aria-labelledby="modal-title"
         onClick={e => e.stopPropagation()}
       >
-        <div className="in-app-modal-head">
+        <div
+          className={`in-app-modal-head ${headerTone === 'blue' ? 'sort-dialog-head' : ''}`.trim()}
+        >
           <h3 id="modal-title">{title}</h3>
           {shouldRenderCloseButton && (
             <button

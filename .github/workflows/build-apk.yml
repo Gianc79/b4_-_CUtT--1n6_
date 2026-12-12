@@ -37,8 +37,10 @@ jobs:
           cat << EOF > "$MAIN_ACT"
           $PKG_LINE
 
+          import android.app.Activity;
           import android.content.ContentResolver;
           import android.content.ContentValues;
+          import android.content.Intent;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -48,6 +50,8 @@ jobs:
           import android.view.WindowManager;
           import android.webkit.JavascriptInterface;
           import android.webkit.WebView;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowCompat;
@@ -61,10 +65,14 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private int lastTopInsetDp = 0;
               private int lastBottomInsetDp = 0;
+              private ActivityResultLauncher<Intent> createDocumentLauncher;
+              private byte[] pendingSaveBytes = null;
+              private String pendingSaveCallbackId = null;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  setupCreateDocumentLauncher();
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                       WindowManager.LayoutParams lp = getWindow().getAttributes();
                       lp.layoutInDisplayCutoutMode =
@@ -76,6 +84,59 @@ jobs:
                   registerNativeFileSaver();
               }
 
+              private void setupCreateDocumentLauncher() {
+                  createDocumentLauncher = registerForActivityResult(
+                      new ActivityResultContracts.StartActivityForResult(),
+                      result -> {
+                          String cbId = pendingSaveCallbackId;
+                          byte[] bytes = pendingSaveBytes;
+                          pendingSaveCallbackId = null;
+                          pendingSaveBytes = null;
+
+                          if (result.getResultCode() == Activity.RESULT_OK
+                              && result.getData() != null
+                              && result.getData().getData() != null
+                              && bytes != null) {
+                              Uri uri = result.getData().getData();
+                              try {
+                                  OutputStream out = getContentResolver().openOutputStream(uri, "wt");
+                                  if (out == null) {
+                                      out = getContentResolver().openOutputStream(uri);
+                                  }
+                                  if (out != null) {
+                                      try (OutputStream closableOut = out) {
+                                          closableOut.write(bytes);
+                                          closableOut.flush();
+                                      }
+                                      notifyFilePickerResult(cbId, "saved");
+                                      return;
+                                  }
+                              } catch (Exception e) {
+                                  notifyFilePickerResult(cbId, "error");
+                                  return;
+                              }
+                              notifyFilePickerResult(cbId, "error");
+                          } else if (result.getResultCode() == Activity.RESULT_CANCELED) {
+                              notifyFilePickerResult(cbId, "cancelled");
+                          } else {
+                              notifyFilePickerResult(cbId, "error");
+                          }
+                      }
+                  );
+              }
+
+              private void notifyFilePickerResult(String callbackId, String status) {
+                  if (callbackId == null || getBridge() == null) return;
+                  WebView webView = getBridge().getWebView();
+                  if (webView == null) return;
+                  String safeId = callbackId.replace("'", "");
+                  String safeStatus = status.replace("'", "");
+                  final String js =
+                      "if (window.__onAndroidFilePickerResult) window.__onAndroidFilePickerResult('"
+                          + safeId + "','" + safeStatus + "');";
+                  webView.post(() -> webView.evaluateJavascript(js, null));
+              }
+
               private void registerNativeFileSaver() {
                   if (getBridge() == null) return;
                   WebView webView = getBridge().getWebView();
@@ -84,6 +145,36 @@ jobs:
               }
 
               private class AndroidFileSaverBridge {
+                  @JavascriptInterface
+                  public boolean saveFileWithPicker(String fileName, String base64Data, String mimeType, String callbackId) {
+                      try {
+                          if (createDocumentLauncher == null) return false;
+                          byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
+                          pendingSaveBytes = bytes;
+                          pendingSaveCallbackId = callbackId;
+                          Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                          intent.addCategory(Intent.CATEGORY_OPENABLE);
+                          intent.setType(
+                              mimeType != null && !mimeType.isEmpty() ? mimeType : "application/octet-stream"
+                          );
+                          intent.putExtra(Intent.EXTRA_TITLE, fileName);
+                          runOnUiThread(() -> {
+                              try {
+                                  createDocumentLauncher.launch(intent);
+                              } catch (Exception e) {
+                                  pendingSaveBytes = null;
+                                  pendingSaveCallbackId = null;
+                                  notifyFilePickerResult(callbackId, "error");
+                              }
+                          });
+                          return true;
+                      } catch (Exception e) {
+                          pendingSaveBytes = null;
+                          pendingSaveCallbackId = null;
+                          return false;
+                      }
+                  }
+
                   @JavascriptInterface
                   public boolean saveFile(String fileName, String base64Data, String mimeType) {
                       try {
