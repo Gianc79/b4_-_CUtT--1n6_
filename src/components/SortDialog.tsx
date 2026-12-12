@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SortLevel } from '../types';
 import {
-  CheckIcon,
+  OfficeInfoIcon,
   OfficeSortDirectionIcon,
   OfficeAddCircleIcon,
   OfficeRemoveCircleIcon,
@@ -21,44 +21,21 @@ const SORT_FIELDS = [
   { value: 'length' as const, label: 'Lunghezza' },
 ];
 
-const QUICK_SORT_PRESETS: { label: string; levels: SortLevel[] }[] = [
-  {
-    label: 'Ø ↑ · Lunghezza ↓',
-    levels: [
-      { field: 'diameter', direction: 'asc' },
-      { field: 'length', direction: 'desc' },
-    ],
-  },
-  {
-    label: 'Ø ↓ · Lunghezza ↓',
-    levels: [
-      { field: 'diameter', direction: 'desc' },
-      { field: 'length', direction: 'desc' },
-    ],
-  },
-  {
-    label: 'Lunghezza ↓',
-    levels: [{ field: 'length', direction: 'desc' }],
-  },
-  {
-    label: 'Numero ↓',
-    levels: [{ field: 'qty', direction: 'desc' }],
-  },
-];
+const SORT_FIELD_LABELS: Record<SortLevel['field'], string> = {
+  diameter: 'Diametro',
+  qty: 'Numero',
+  length: 'Lunghezza',
+};
 
 const DEFAULT_SORT_LEVELS: SortLevel[] = [
   { field: 'diameter', direction: 'desc' },
   { field: 'length', direction: 'desc' },
 ];
 
-function areSortLevelsEqual(
-  a: SortLevel[] | null | undefined,
-  b: SortLevel[]
-): boolean {
-  if (!a || a.length !== b.length) return false;
-  return a.every(
-    (item, idx) => item.field === b[idx].field && item.direction === b[idx].direction
-  );
+function formatSortLevelLabel(level: SortLevel): string {
+  return `${SORT_FIELD_LABELS[level.field]} ${
+    level.direction === 'asc' ? 'crescente (↑)' : 'decrescente (↓)'
+  }`;
 }
 
 export const SortDialog: React.FC<SortDialogProps> = ({
@@ -112,11 +89,6 @@ export const SortDialog: React.FC<SortDialogProps> = ({
     }
   };
 
-  const handleQuickPreset = (presetLevels: SortLevel[]) => {
-    onApplySort(presetLevels);
-    onClose();
-  };
-
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onApplySort(levels);
@@ -141,28 +113,29 @@ export const SortDialog: React.FC<SortDialogProps> = ({
             </button>
           </div>
 
-          <div className="sort-presets-section">
-            <div className="sort-section-caption">Ordinamento rapido</div>
-            <div className="sort-presets-grid">
-              {QUICK_SORT_PRESETS.map(preset => {
-                const isCurrent = areSortLevelsEqual(currentLevels, preset.levels);
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={`sort-preset-btn ${isCurrent ? 'is-current' : ''}`.trim()}
-                    aria-pressed={isCurrent}
-                    onClick={() => handleQuickPreset(preset.levels)}
-                  >
-                    {isCurrent && <CheckIcon size={14} className="sort-preset-check" />}
-                    <span>{preset.label}</span>
-                  </button>
-                );
-              })}
+          <div className="sort-current-section">
+            <div className="sort-current-strip" role="status">
+              <span className="sort-current-icon" aria-hidden="true">
+                <OfficeInfoIcon size={18} />
+              </span>
+              <div className="sort-current-body">
+                <strong className="sort-current-label">Configurazione corrente:</strong>
+                {currentLevels && currentLevels.length > 0 ? (
+                  currentLevels.map((level, idx) => (
+                    <span key={`${level.field}-${idx}`} className="sort-current-line">
+                      {formatSortLevelLabel(level)}
+                    </span>
+                  ))
+                ) : (
+                  <span className="sort-current-line">
+                    Nessun ordinamento applicato (ordine di inserimento).
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="sort-divider-label">Personalizzato multi-livello</div>
+          <div className="sort-divider-label">Ordinamento multi-livello</div>
 
           <div className="sort-levels-list">
             {levels.map((level, index) => {

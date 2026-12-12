@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MasterRow } from '../types';
-import { fmt, inputNumber } from '../utils/math';
+import { fmt, inputNumber, unitWeight } from '../utils/math';
 import { ChevronDownIcon, OfficeFilterIcon } from './OfficeIcons';
 
 interface DiameterFilterProps {
@@ -14,6 +14,7 @@ interface DiameterSummary {
   diameter: number;
   count: number;
   meters: number;
+  weight: number;
 }
 
 export const DiameterFilter: React.FC<DiameterFilterProps> = ({
@@ -23,9 +24,12 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
   id = 'diameter-filter-select',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; width: number } | null>(
-    null
-  );
+  const [popoverPos, setPopoverPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -44,16 +48,17 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
     const width = Math.min(324, vw - 24);
     const maxLeft = Math.max(12, vw - width - 12);
     const left = Math.max(12, Math.min(rect.left, maxLeft));
-    const estimatedHeight = 320;
-    const preferBelow = rect.bottom + 8 + estimatedHeight <= vh - 12;
-    const top = preferBelow ? rect.bottom + 8 : Math.max(12, rect.top - estimatedHeight - 8);
-    setPopoverPos({ top, left, width });
+    // Apre sempre sotto la casella filtro sia in Giacenza che in Richiesta
+    const top = Math.max(12, Math.min(rect.bottom + 8, Math.max(12, vh - 180)));
+    const maxHeight = Math.max(170, vh - top - 14);
+    setPopoverPos({ top, left, width, maxHeight });
   };
 
-  const { summaries, totalValid, totalMeters } = useMemo(() => {
-    const map = new Map<number, { count: number; meters: number }>();
+  const { summaries, totalValid, totalMeters, totalWeight } = useMemo(() => {
+    const map = new Map<number, { count: number; meters: number; weight: number }>();
     let valid = 0;
     let metersSum = 0;
+    let weightSum = 0;
 
     for (const r of rows) {
       const d = inputNumber(r.diameter);
@@ -61,18 +66,21 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
       const l = inputNumber(r.length);
       if (d && q && l && q > 0 && l > 0) {
         const m = (q * l) / 100;
-        const prev = map.get(d) || { count: 0, meters: 0 };
+        const w = m * unitWeight(d);
+        const prev = map.get(d) || { count: 0, meters: 0, weight: 0 };
         prev.count += 1;
         prev.meters += m;
+        prev.weight += w;
         map.set(d, prev);
         valid += 1;
         metersSum += m;
+        weightSum += w;
       }
     }
 
     for (const d of selectedDiameters) {
       if (!map.has(d)) {
-        map.set(d, { count: 0, meters: 0 });
+        map.set(d, { count: 0, meters: 0, weight: 0 });
       }
     }
 
@@ -82,9 +90,15 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
         diameter,
         count: stats.count,
         meters: stats.meters,
+        weight: stats.weight,
       }));
 
-    return { summaries: list, totalValid: valid, totalMeters: metersSum };
+    return {
+      summaries: list,
+      totalValid: valid,
+      totalMeters: metersSum,
+      totalWeight: weightSum,
+    };
   }, [rows, selectedDiameters]);
 
   useEffect(() => {
@@ -182,16 +196,14 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
                 </button>
               </span>
             ))}
-            {sortedSelected.length > 1 && (
-              <button
-                type="button"
-                className="diameter-tags-clear-link"
-                onClick={handleSelectAll}
-                title="Mostra tutti i diametri"
-              >
-                Tutti
-              </button>
-            )}
+            <button
+              type="button"
+              className="diameter-tags-clear-link"
+              onClick={handleSelectAll}
+              title="Mostra tutti i diametri"
+            >
+              Tutti
+            </button>
           </>
         )}
       </div>
@@ -205,6 +217,7 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
             top: `${popoverPos.top}px`,
             left: `${popoverPos.left}px`,
             width: `${popoverPos.width}px`,
+            maxHeight: `${popoverPos.maxHeight}px`,
           }}
         >
           <div className="diameter-popover-head">
@@ -225,7 +238,8 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
             <div className="diameter-popover-all-info">
               <span className="diameter-popover-all-label">Tutti i diametri</span>
               <span className="diameter-popover-all-meta">
-                {totalValid} {totalValid === 1 ? 'voce' : 'voci'} · {fmt(totalMeters)} m
+                {totalValid} {totalValid === 1 ? 'voce' : 'voci'} · {fmt(totalMeters)} m ·{' '}
+                {fmt(totalWeight)} kg
               </span>
             </div>
           </label>
@@ -249,9 +263,13 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
                         />
                         <span className="diameter-option-dia">Ø {item.diameter}</span>
                       </span>
+                      <span className="diameter-option-count">
+                        {item.count} {item.count === 1 ? 'voce' : 'voci'}
+                      </span>
                     </div>
                     <span className="diameter-option-meta">
-                      {item.count} {item.count === 1 ? 'voce' : 'voci'} · {fmt(item.meters)} m
+                      <span className="diameter-option-meta-line">{fmt(item.meters)} m</span>
+                      <span className="diameter-option-meta-line">{fmt(item.weight)} kg</span>
                     </span>
                   </label>
                 );
@@ -266,7 +284,7 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
           <div className="diameter-popover-foot">
             <button
               type="button"
-              className="btn xs ghost"
+              className="btn xs ghost diameter-popover-foot-btn"
               onClick={handleSelectAll}
               disabled={!isFiltered}
             >
@@ -274,7 +292,7 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
             </button>
             <button
               type="button"
-              className="btn xs primary"
+              className="btn xs primary diameter-popover-foot-btn"
               onClick={() => setIsOpen(false)}
             >
               Applica

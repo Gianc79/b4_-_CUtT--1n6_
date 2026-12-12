@@ -14,6 +14,7 @@ import {
 import { buildOperationalPlan } from './optimizer';
 import { download, saveWithPicker } from './storage';
 import { buildExportFileName } from './constants';
+import { buildMasterTableXlsx } from './xlsxTableBuilder';
 
 export function parseExcelNumber(value: unknown, field = 'number'): number | null {
   const normalizeIntegerNoise = (num: number | null) =>
@@ -75,11 +76,19 @@ export function excelHeaderMap(header: any[]): { diameter: number; qty: number; 
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
   const names = header.map(normalize);
+  // Esclude esplicitamente eventuali colonne Peso/Weight/kg: il peso viene sempre calcolato dall'app
+  const isWeightHeader = (h: string) => /\b(peso|weight|kg|massa)\b/.test(h);
   const diameter = names.findIndex(
-    (h, i) => h.includes('diam') || String(header[i] ?? '').includes('Ø') || String(header[i] ?? '').includes('ø')
+    (h, i) =>
+      !isWeightHeader(h) &&
+      (h.includes('diam') || String(header[i] ?? '').includes('Ø') || String(header[i] ?? '').includes('ø'))
   );
-  const qty = names.findIndex(h => /\b(nr|n|numero|barre|pezzi|quantita|qty|qta)\b/.test(h));
-  const length = names.findIndex(h => h.includes('lunghezza') || h.includes('length') || h.includes('cm') || h === 'l');
+  const qty = names.findIndex(
+    h => !isWeightHeader(h) && /\b(nr|n|numero|barre|pezzi|quantita|qty|qta)\b/.test(h)
+  );
+  const length = names.findIndex(
+    h => !isWeightHeader(h) && (h.includes('lunghezza') || h.includes('length') || h.includes('cm') || h === 'l')
+  );
   return { diameter, qty, length };
 }
 
@@ -267,31 +276,7 @@ export async function exportMasterXls(
       return;
     }
 
-    const rows: (string | number)[][] = [['Diametro [mm]', 'Nr.', 'L [cm]']];
-    for (const r of validRows) {
-      const d = inputNumber(r.diameter)!;
-      const q = inputNumber(r.qty)!;
-      const l = inputNumber(r.length)!;
-      rows.push([d, q, l]);
-    }
-
-    const worksheet = XLSX.utils.aoa_to_sheet(rows);
-    worksheet['!cols'] = [{ wch: 16 }, { wch: 10 }, { wch: 14 }];
-    for (let row = 2; row <= rows.length; row++) {
-      for (const col of ['A', 'B', 'C']) {
-        const cell = worksheet[`${col}${row}`];
-        if (cell) cell.z = '0';
-      }
-    }
-
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      labelName === 'giacenza' ? 'Giacenza' : 'Richiesta'
-    );
-    const rawArray = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-    const content = new Uint8Array(rawArray);
+    const content = buildMasterTableXlsx(validRows, labelName);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName(labelName, 'xlsx', projectName);
 
@@ -315,6 +300,147 @@ export async function exportMasterXls(
   } catch (e: any) {
     onToast(`Errore esportazione Excel: ${e?.message || 'impossibile creare il file'}`);
   }
+}
+
+export type TableExportFormat = 'xlsx' | 'json' | 'csv';
+
+const STEEL_SPECIFIC_WEIGHT_KG_M3 = 7850;
+
+function calcMasterRowWeightKg(diameterMm: number, qty: number, lengthCm: number): number {
+  return Math.PI * Math.pow(diameterMm / 2000, 2) * STEEL_SPECIFIC_WEIGHT_KG_M3 * qty * (lengthCm / 100);
+}
+
+function escapeCsvCell(value: string | number): string {
+  const str = String(value);
+  if (/[";\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export async function exportMasterJson(
+  rowsData: MasterRow[],
+  labelName: 'giacenza' | 'richiesta',
+  onToast: (msg: string) => void,
+  projectName?: string
+) {
+  try {
+    const validRows = validMasterRows(rowsData);
+    const labelTitle = labelName === 'giacenza' ? 'Giacenza' : 'Richiesta';
+    if (!validRows.length) {
+      onToast(`Nessun dato valido in ${labelTitle} da esportare`);
+      return;
+    }
+
+    const records = validRows.map(r => {
+      const diameterMm = inputNumber(r.diameter)!;
+      const qty = inputNumber(r.qty)!;
+      const lengthCm = inputNumber(r.length)!;
+      const weightKg = round2(calcMasterRowWeightKg(diameterMm, qty, lengthCm));
+
+      return {
+        'Diametro [mm]': diameterMm,
+        'Numero [nr]': qty,
+        'Lunghezza [cm]': lengthCm,
+        'Peso [kg]': weightKg,
+      };
+    });
+
+    const content = JSON.stringify(records, null, 2);
+    const mime = 'application/json;charset=utf-8';
+    const fileName = buildExportFileName(labelName, 'json', projectName);
+
+    const pickerResult = await saveWithPicker({
+      name: fileName,
+      content,
+      type: mime,
+      description: `Esportazione JSON ${labelTitle}`,
+      extension: '.json',
+    });
+    if (pickerResult.cancelled) return;
+    if (pickerResult.supported) {
+      onToast(`${labelTitle} esportata in JSON`);
+      return;
+    }
+
+    const dlStatus = await download(fileName, content, mime);
+    if (dlStatus === 'saved') {
+      onToast(`${labelTitle} esportata in JSON`);
+    }
+  } catch (e: any) {
+    onToast(`Errore esportazione JSON: ${e?.message || 'impossibile creare il file'}`);
+  }
+}
+
+export async function exportMasterCsv(
+  rowsData: MasterRow[],
+  labelName: 'giacenza' | 'richiesta',
+  onToast: (msg: string) => void,
+  projectName?: string
+) {
+  try {
+    const validRows = validMasterRows(rowsData);
+    const labelTitle = labelName === 'giacenza' ? 'Giacenza' : 'Richiesta';
+    if (!validRows.length) {
+      onToast(`Nessun dato valido in ${labelTitle} da esportare`);
+      return;
+    }
+
+    const headerLine = ['Diametro [mm]', 'Numero [nr]', 'Lunghezza [cm]', 'Peso [kg]']
+      .map(escapeCsvCell)
+      .join(';');
+
+    const dataLines = validRows.map(r => {
+      const diameterMm = inputNumber(r.diameter)!;
+      const qty = inputNumber(r.qty)!;
+      const lengthCm = inputNumber(r.length)!;
+      const weightKg = round2(calcMasterRowWeightKg(diameterMm, qty, lengthCm));
+      const formattedWeight = weightKg.toFixed(2).replace('.', ',');
+      return [diameterMm, qty, lengthCm, formattedWeight].map(escapeCsvCell).join(';');
+    });
+
+    const content = '\uFEFF' + [headerLine, ...dataLines].join('\r\n') + '\r\n';
+    const mime = 'text/csv;charset=utf-8';
+    const fileName = buildExportFileName(labelName, 'csv', projectName);
+
+    const pickerResult = await saveWithPicker({
+      name: fileName,
+      content,
+      type: mime,
+      description: `Esportazione CSV ${labelTitle}`,
+      extension: '.csv',
+    });
+    if (pickerResult.cancelled) return;
+    if (pickerResult.supported) {
+      onToast(`${labelTitle} esportata in CSV`);
+      return;
+    }
+
+    const dlStatus = await download(fileName, content, mime);
+    if (dlStatus === 'saved') {
+      onToast(`${labelTitle} esportata in CSV`);
+    }
+  } catch (e: any) {
+    onToast(`Errore esportazione CSV: ${e?.message || 'impossibile creare il file'}`);
+  }
+}
+
+export async function exportMasterTable(
+  rowsData: MasterRow[],
+  labelName: 'giacenza' | 'richiesta',
+  format: TableExportFormat,
+  onToast: (msg: string) => void,
+  projectName?: string
+) {
+  if (format === 'json') {
+    await exportMasterJson(rowsData, labelName, onToast, projectName);
+    return;
+  }
+  if (format === 'csv') {
+    await exportMasterCsv(rowsData, labelName, onToast, projectName);
+    return;
+  }
+  await exportMasterXls(rowsData, labelName, onToast, projectName);
 }
 
 export async function exportPlanXls(

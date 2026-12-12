@@ -7,6 +7,7 @@ import {
   n,
   newId,
   validDiameter,
+  validMasterRows,
 } from './utils/math';
 import { APP_NAME, APP_VERSION_LABEL } from './utils/constants';
 import { normalizeResultRows, runOptimization } from './utils/optimizer';
@@ -19,13 +20,19 @@ import {
   saveState,
   saveTheme,
 } from './utils/storage';
-import { exportMasterXls, exportPlanXls, parseMasterXls } from './utils/excel';
+import {
+  exportMasterTable,
+  exportPlanXls,
+  parseMasterXls,
+  TableExportFormat,
+} from './utils/excel';
 import { TabType, TopBar } from './components/TopBar';
 import { BottomNav } from './components/BottomNav';
 import { MasterTable } from './components/MasterTable';
 import { ResultsView, SelectedStockItem } from './components/ResultsView';
 import { HelpView } from './components/HelpView';
 import { SortDialog } from './components/SortDialog';
+import { ExportTableModal } from './components/ExportTableModal';
 import { Toast } from './components/Toast';
 import { ScrollToTop } from './components/ScrollToTop';
 import { Capacitor, PluginListenerHandle } from '@capacitor/core';
@@ -61,6 +68,9 @@ export const App: React.FC = () => {
     completedOperationKeys: string[];
   } | null>(null);
   const [sortKind, setSortKind] = useState<'stockDetail' | 'demandDetail' | null>(null);
+  const [exportTableKind, setExportTableKind] = useState<'stockDetail' | 'demandDetail' | null>(
+    null
+  );
   const [lastSortLevels, setLastSortLevels] = useState<{
     stockDetail: SortLevel[] | null;
     demandDetail: SortLevel[] | null;
@@ -300,6 +310,37 @@ export const App: React.FC = () => {
     setStockFilterDiameters([]);
     setDemandFilterDiameters([]);
     showToast('Filtro diametri rimosso');
+  };
+
+  const handleRequestExportTable = (kind: 'stockDetail' | 'demandDetail') => {
+    const isStock = kind === 'stockDetail';
+    const filtered = isStock
+      ? filterRowsByDiameters(state.stockDetail, stockFilterDiameters)
+      : filterRowsByDiameters(state.demandDetail, demandFilterDiameters);
+
+    if (validMasterRows(filtered).length === 0) {
+      showToast(`Nessun dato valido in ${isStock ? 'Giacenza' : 'Richiesta'} da esportare`);
+      return;
+    }
+    setExportTableKind(kind);
+  };
+
+  const handleConfirmExportTable = (
+    kind: 'stockDetail' | 'demandDetail',
+    format: TableExportFormat
+  ) => {
+    const isStock = kind === 'stockDetail';
+    const filtered = isStock
+      ? filterRowsByDiameters(state.stockDetail, stockFilterDiameters)
+      : filterRowsByDiameters(state.demandDetail, demandFilterDiameters);
+
+    void exportMasterTable(
+      filtered,
+      isStock ? 'giacenza' : 'richiesta',
+      format,
+      showToast,
+      state.projectName
+    );
   };
 
   const handleTabChange = (tab: TabType) => {
@@ -786,14 +827,7 @@ export const App: React.FC = () => {
                 onChangeRows={handleStockChange}
                 onOpenSort={() => setSortKind('stockDetail')}
                 onImportXls={f => handleImportXls(f, 'stockDetail')}
-                onExportXls={() =>
-                  exportMasterXls(
-                    filterRowsByDiameters(state.stockDetail, stockFilterDiameters),
-                    'giacenza',
-                    showToast,
-                    state.projectName
-                  )
-                }
+                onExportXls={() => handleRequestExportTable('stockDetail')}
                 onToast={showToast}
                 selectedDiameters={stockFilterDiameters}
                 onSelectDiameters={setStockFilterDiameters}
@@ -816,14 +850,7 @@ export const App: React.FC = () => {
                 onChangeRows={handleDemandChange}
                 onOpenSort={() => setSortKind('demandDetail')}
                 onImportXls={f => handleImportXls(f, 'demandDetail')}
-                onExportXls={() =>
-                  exportMasterXls(
-                    filterRowsByDiameters(state.demandDetail, demandFilterDiameters),
-                    'richiesta',
-                    showToast,
-                    state.projectName
-                  )
-                }
+                onExportXls={() => handleRequestExportTable('demandDetail')}
                 onToast={showToast}
                 selectedDiameters={demandFilterDiameters}
                 onSelectDiameters={setDemandFilterDiameters}
@@ -871,14 +898,7 @@ export const App: React.FC = () => {
                       onChangeRows={handleStockChange}
                       onOpenSort={() => setSortKind('stockDetail')}
                       onImportXls={f => handleImportXls(f, 'stockDetail')}
-                      onExportXls={() =>
-                        exportMasterXls(
-                          filterRowsByDiameters(state.stockDetail, stockFilterDiameters),
-                          'giacenza',
-                          showToast,
-                          state.projectName
-                        )
-                      }
+                      onExportXls={() => handleRequestExportTable('stockDetail')}
                       onToast={showToast}
                       selectedDiameters={stockFilterDiameters}
                       onSelectDiameters={setStockFilterDiameters}
@@ -894,14 +914,7 @@ export const App: React.FC = () => {
                       onChangeRows={handleDemandChange}
                       onOpenSort={() => setSortKind('demandDetail')}
                       onImportXls={f => handleImportXls(f, 'demandDetail')}
-                      onExportXls={() =>
-                        exportMasterXls(
-                          filterRowsByDiameters(state.demandDetail, demandFilterDiameters),
-                          'richiesta',
-                          showToast,
-                          state.projectName
-                        )
-                      }
+                      onExportXls={() => handleRequestExportTable('demandDetail')}
                       onToast={showToast}
                       selectedDiameters={demandFilterDiameters}
                       onSelectDiameters={setDemandFilterDiameters}
@@ -960,6 +973,15 @@ export const App: React.FC = () => {
         onClose={() => setSortKind(null)}
         onApplySort={handleApplySort}
       />
+
+      {exportTableKind && (
+        <ExportTableModal
+          isOpen={true}
+          kind={exportTableKind}
+          onClose={() => setExportTableKind(null)}
+          onExport={format => handleConfirmExportTable(exportTableKind, format)}
+        />
+      )}
 
       {pendingXlsImport && (
         <div

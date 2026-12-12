@@ -920,8 +920,8 @@ export const MasterTable: React.FC<MasterTableProps> = ({
             className="tool-btn"
             type="button"
             onClick={onExportXls}
-            title="Esporta file Excel (.xlsx)"
-            aria-label="Esporta in Excel"
+            title="Esporta dati tabella (.xlsx, .json, .csv)"
+            aria-label="Esporta dati tabella"
           >
             <OfficeExcelExportIcon size={28} />
             <span className="tool-btn-label">Esporta</span>
