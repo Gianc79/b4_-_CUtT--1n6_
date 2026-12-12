@@ -1051,6 +1051,7 @@ export const App: React.FC = () => {
         message="I dati attuali stanno per essere sostituiti. Continuare?"
         confirmText="Carica"
         cancelText="Annulla"
+        headerTone="blue"
         showCancel={true}
         showCloseButton={false}
         closeOnBackdrop={false}

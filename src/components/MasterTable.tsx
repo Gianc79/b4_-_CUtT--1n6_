@@ -936,9 +936,30 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         </div>
       </div>
 
-      {/* KPI essenziali: Sviluppo e Peso con sfondo tenue sfumato */}
+      {/* KPI essenziali: Sviluppo e Peso con sfondo sfumato ed elementi grafici sobri */}
       <div className="kpi-grid kpi-grid-2">
-        <div className="kpi-card">
+        <div className="kpi-card kpi-card--meters">
+          <svg
+            className="kpi-bg-graphic"
+            viewBox="0 0 96 64"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M8 52H88M16 52V38M28 52V44M40 52V34M52 52V44M64 52V38M76 52V44M88 52V32"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M16 24H82M16 24L22 19M16 24L22 29M82 24L76 19M82 24L76 29"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity="0.65"
+            />
+          </svg>
           <div className="kpi-card-head">
             <span className="kpi-label">
               {singleFilteredDiameter !== null
@@ -948,7 +969,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                 : 'Sviluppo complessivo'}
             </span>
             <span className="kpi-icon-wrap" aria-hidden="true">
-              <OfficeRulerIcon size={18} />
+              <OfficeRulerIcon size={20} />
             </span>
           </div>
           <div className="kpi-value">
@@ -960,7 +981,24 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           </div>
         </div>
 
-        <div className="kpi-card">
+        <div className="kpi-card kpi-card--weight">
+          <svg
+            className="kpi-bg-graphic"
+            viewBox="0 0 96 64"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="64" cy="36" r="22" stroke="currentColor" strokeWidth="2.4" />
+            <circle cx="64" cy="36" r="14" stroke="currentColor" strokeWidth="1.8" strokeDasharray="4 4" />
+            <circle cx="64" cy="36" r="5" fill="currentColor" opacity="0.55" />
+            <path
+              d="M34 52L46 40M42 18L86 18"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              opacity="0.55"
+            />
+          </svg>
           <div className="kpi-card-head">
             <span className="kpi-label">
               {singleFilteredDiameter !== null
@@ -970,7 +1008,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                 : 'Peso totale acciaio'}
             </span>
             <span className="kpi-icon-wrap" aria-hidden="true">
-              <OfficeWeightIcon size={18} />
+              <OfficeWeightIcon size={20} />
             </span>
           </div>
           <div className="kpi-value">
@@ -996,9 +1034,10 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           <div className="coverage-body">
             {coverageIssues.length === 0 ? (
               <span>
-                <strong>Copertura Giacenza ok</strong> — scorte sufficienti per tutti i{' '}
-                {stockCoverage.length}{' '}
-                {stockCoverage.length === 1 ? 'diametro richiesto' : 'diametri richiesti'}.
+                <strong>Copertura Giacenza ok</strong> —{' '}
+                {stockCoverage.length === 1
+                  ? 'scorte sufficienti per il diametro richiesto.'
+                  : 'scorte sufficienti per i diametri richiesti.'}
               </span>
             ) : (
               <span>

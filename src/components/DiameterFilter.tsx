@@ -54,11 +54,9 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
     setPopoverPos({ top, left, width, maxHeight });
   };
 
-  const { summaries, totalValid, totalMeters, totalWeight } = useMemo(() => {
+  const { summaries, totalValid } = useMemo(() => {
     const map = new Map<number, { count: number; meters: number; weight: number }>();
     let valid = 0;
-    let metersSum = 0;
-    let weightSum = 0;
 
     for (const r of rows) {
       const d = inputNumber(r.diameter);
@@ -73,8 +71,6 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
         prev.weight += w;
         map.set(d, prev);
         valid += 1;
-        metersSum += m;
-        weightSum += w;
       }
     }
 
@@ -96,8 +92,6 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
     return {
       summaries: list,
       totalValid: valid,
-      totalMeters: metersSum,
-      totalWeight: weightSum,
     };
   }, [rows, selectedDiameters]);
 
@@ -235,13 +229,7 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
               checked={!isFiltered}
               onChange={handleSelectAll}
             />
-            <div className="diameter-popover-all-info">
-              <span className="diameter-popover-all-label">Tutti i diametri</span>
-              <span className="diameter-popover-all-meta">
-                {totalValid} {totalValid === 1 ? 'voce' : 'voci'} · {fmt(totalMeters)} m ·{' '}
-                {fmt(totalWeight)} kg
-              </span>
-            </div>
+            <span className="diameter-popover-all-label">Seleziona tutti</span>
           </label>
 
           {summaries.length > 0 ? (
@@ -249,29 +237,24 @@ export const DiameterFilter: React.FC<DiameterFilterProps> = ({
               {summaries.map(item => {
                 const isActive = selectedSet.has(item.diameter);
                 return (
-                  <label
+                  <button
                     key={item.diameter}
+                    type="button"
                     className={`diameter-popover-option ${isActive ? 'active' : ''}`}
+                    aria-pressed={isActive}
+                    onClick={() => handleToggleDiameter(item.diameter)}
                   >
-                    <div className="diameter-option-top">
-                      <span className="diameter-option-check-label">
-                        <input
-                          type="checkbox"
-                          className="table-checkbox diameter-option-checkbox"
-                          checked={isActive}
-                          onChange={() => handleToggleDiameter(item.diameter)}
-                        />
-                        <span className="diameter-option-dia">Ø {item.diameter}</span>
-                      </span>
+                    <span className="diameter-option-dia">Ø {item.diameter}</span>
+                    <span className="diameter-option-right">
                       <span className="diameter-option-count">
                         {item.count} {item.count === 1 ? 'voce' : 'voci'}
                       </span>
-                    </div>
-                    <span className="diameter-option-meta">
-                      <span className="diameter-option-meta-line">{fmt(item.meters)} m</span>
-                      <span className="diameter-option-meta-line">{fmt(item.weight)} kg</span>
+                      <span className="diameter-option-meta">
+                        <span className="diameter-option-meta-line">{fmt(item.meters)} m</span>
+                        <span className="diameter-option-meta-line">{fmt(item.weight)} kg</span>
+                      </span>
                     </span>
-                  </label>
+                  </button>
                 );
               })}
             </div>
