@@ -231,6 +231,9 @@ export async function parseMasterXls(file: File): Promise<MasterRow[]> {
     if ([cells[activeMap.diameter], cells[activeMap.qty], cells[activeMap.length]].every(value => String(value ?? '').trim() === '')) {
       continue;
     }
+    if (String(cells[activeMap.diameter] ?? '').trim().toLowerCase() === 'totale') {
+      continue;
+    }
     const d = parseExcelNumber(cells[activeMap.diameter], 'diameter');
     const q = parseExcelNumber(cells[activeMap.qty], 'qty');
     const l = parseExcelNumber(cells[activeMap.length], 'length');

@@ -71,11 +71,13 @@ const KpiDonutRing: React.FC<KpiDonutRingProps> = ({
   ariaLabel,
 }) => {
   const clamped = Math.max(0, Math.min(100, percent));
+  const visualPct =
+    clamped >= 99.95 ? 100 : clamped > 0 ? Math.min(clamped, 97.5) : 0;
   const size = 50;
   const strokeWidth = 5.5;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - clamped / 100);
+  const dashOffset = circumference * (1 - visualPct / 100);
 
   return (
     <div className="kpi-ring-wrap" role="img" aria-label={ariaLabel}>
@@ -86,15 +88,17 @@ const KpiDonutRing: React.FC<KpiDonutRingProps> = ({
         height={size}
         aria-hidden="true"
       >
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke={trackColor}
-          strokeWidth={strokeWidth}
-        />
-        {clamped > 0 && (
+        {trackColor !== 'transparent' && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={trackColor}
+            strokeWidth={strokeWidth}
+          />
+        )}
+        {visualPct > 0 && (
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -104,7 +108,7 @@ const KpiDonutRing: React.FC<KpiDonutRingProps> = ({
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            strokeLinecap={clamped >= 99.95 ? 'butt' : 'round'}
+            strokeLinecap="butt"
             transform={`rotate(-90 ${size / 2} ${size / 2})`}
           />
         )}
@@ -137,13 +141,128 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [displayMode, setDisplayMode] = useState<'table' | 'visual'>('table');
   const [resultDiaFilter, setResultDiaFilter] = useState<number | 'all'>('all');
   const [idSearch, setIdSearch] = useState('');
+  const [openHeaderFilter, setOpenHeaderFilter] = useState<'id' | 'dia' | null>(null);
+  const [headerFilterPos, setHeaderFilterPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const idSearchInputRef = useRef<HTMLInputElement>(null);
+  const idFilterBtnRef = useRef<HTMLButtonElement>(null);
+  const diaFilterBtnRef = useRef<HTMLButtonElement>(null);
+  const headerFilterPopoverRef = useRef<HTMLDivElement>(null);
+  const planPanelHeadRef = useRef<HTMLDivElement>(null);
+  const [planHeadHeight, setPlanHeadHeight] = useState(46);
   const [selectedStockKeys, setSelectedStockKeys] = useState<Set<string>>(new Set());
   const [confirmStockModalOpen, setConfirmStockModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [alertModalMessage, setAlertModalMessage] = useState<string | null>(null);
 
   const has = !!(result && Array.isArray(result.patterns));
+
+  // Misura dinamica dell'altezza della fascia "Piano Operativo di Taglio" per agganciare perfettamente la progress bar sticky
+  useEffect(() => {
+    const headEl = planPanelHeadRef.current;
+    if (!headEl) return;
+
+    const updateHeight = () => {
+      const h = Math.round(headEl.getBoundingClientRect().height);
+      if (h > 0) setPlanHeadHeight(h);
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateHeight);
+      observer.observe(headEl);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateHeight);
+    return () => window.removeEventListener('resize', updateHeight);
+  }, [has]);
+
+  // Chiude eventuali popover filtro intestazione al cambio vista
+  useEffect(() => {
+    setOpenHeaderFilter(null);
+  }, [displayMode]);
+
+  const computeHeaderFilterPosition = (kind: 'id' | 'dia') => {
+    const btn = kind === 'id' ? idFilterBtnRef.current : diaFilterBtnRef.current;
+    if (!btn) return null;
+    const rect = btn.getBoundingClientRect();
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const margin = 10;
+    const width = Math.min(kind === 'id' ? 236 : 210, vw - margin * 2);
+    const left = Math.max(margin, Math.min(rect.left, vw - width - margin));
+    const maxTop = Math.max(margin, vh - 270);
+    const top = Math.min(rect.bottom + 6, maxTop);
+    return { top, left, width };
+  };
+
+  const toggleHeaderFilter = (kind: 'id' | 'dia') => {
+    if (openHeaderFilter === kind) {
+      setOpenHeaderFilter(null);
+      return;
+    }
+    const pos = computeHeaderFilterPosition(kind);
+    if (pos) {
+      setHeaderFilterPos(pos);
+      setOpenHeaderFilter(kind);
+    }
+  };
+
+  useEffect(() => {
+    if (!openHeaderFilter) return;
+
+    const updatePos = () => {
+      const pos = computeHeaderFilterPosition(openHeaderFilter);
+      if (pos) setHeaderFilterPos(pos);
+    };
+
+    if (openHeaderFilter === 'id') {
+      window.requestAnimationFrame(() => {
+        idSearchInputRef.current?.focus();
+      });
+    }
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (
+        headerFilterPopoverRef.current?.contains(target) ||
+        idFilterBtnRef.current?.contains(target) ||
+        diaFilterBtnRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setOpenHeaderFilter(null);
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenHeaderFilter(null);
+      }
+    };
+
+    const handleScroll = (e: Event) => {
+      const target = e.target as Node | null;
+      if (target && headerFilterPopoverRef.current?.contains(target)) {
+        return;
+      }
+      setOpenHeaderFilter(null);
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', handleScroll, true);
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [openHeaderFilter]);
 
   // Memoizza il piano operativo ed evita ricalcoli superflui a ogni click su checkbox o tab
   const operationalPlan = useMemo(() => {
@@ -161,6 +280,23 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     const set = new Set<number>(operationalPlan.rows.map(r => r.diameter));
     return Array.from(set).sort((a, b) => a - b);
   }, [has, result, operationalPlan.rows]);
+
+  const resultDiameterCounts = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const r of operationalPlan.rows) {
+      map.set(r.diameter, (map.get(r.diameter) || 0) + 1);
+    }
+    return map;
+  }, [operationalPlan.rows]);
+
+  const availableBarIds = useMemo(() => {
+    const set = new Set<number>();
+    for (const r of operationalPlan.rows) {
+      if (resultDiaFilter !== 'all' && r.diameter !== resultDiaFilter) continue;
+      set.add(r.barId);
+    }
+    return Array.from(set).sort((a, b) => a - b);
+  }, [operationalPlan.rows, resultDiaFilter]);
 
   const maxBarId = useMemo(() => {
     if (operationalPlan.rows.length === 0) return 0;
@@ -543,7 +679,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 percent={fulfillmentPct}
                 label={fulfillmentRingLabel}
                 progressColor="var(--bar-cut)"
-                trackColor="var(--kpi-ring-track)"
+                trackColor="transparent"
                 textColor="var(--accent-ink)"
                 ariaLabel={`Evasione ${fulfillmentRingLabel}`}
               />
@@ -553,7 +689,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <div className="kpi-card-left">
                 <div className="kpi-label">Resa totale</div>
                 <div className="kpi-value kpi-value-good">
-                  {fmt(result.netMeters)} <span className="kpi-unit">m</span>
+                  {fmt(result.usedMeters)} <span className="kpi-unit">m</span>
                 </div>
                 <div className="kpi-meta kpi-scrap-meta">
                   Sfrido {fmt(result.scrapMeters)} m
@@ -563,7 +699,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 percent={yieldPct}
                 label={yieldRingLabel}
                 progressColor="var(--bar-cut)"
-                trackColor={result.usedMeters > 0 ? 'var(--bar-scrap)' : 'var(--kpi-ring-track)'}
+                trackColor="transparent"
                 ariaLabel={`Resa ${yieldRingLabel}, sfrido ${fmt(result.scrapPct, 1)}%`}
               />
             </div>
@@ -578,9 +714,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
           </div>
 
           {/* Piano Operativo di Taglio */}
-          <div className="panel cutting-plan-panel">
-            {/* Fascia 1: Solo etichetta titolo azzurro sfumato */}
-            <div className="panel-head plan-panel-head">
+          <div
+            className="panel cutting-plan-panel"
+            style={
+              {
+                '--plan-head-sticky-height': `${Math.max(0, planHeadHeight - 1)}px`,
+              } as React.CSSProperties
+            }
+          >
+            {/* Fascia 1: Titolo azzurro sfumato + Esporta compatto su singola riga */}
+            <div ref={planPanelHeadRef} className="panel-head plan-panel-head">
               <div className="plan-head-top">
                 <div className="section-title-with-info">
                   <h3>Piano Operativo di Taglio</h3>
@@ -589,10 +732,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     label="Informazioni sul Piano Operativo di Taglio"
                   />
                 </div>
+                <button
+                  type="button"
+                  className="panel-action-btn plan-export-btn"
+                  onClick={() => setExportModalOpen(true)}
+                  title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
+                  aria-label="Esporta o Stampa il Piano di Taglio"
+                >
+                  <OfficeExportPrintIcon size={14} />
+                  <span>Esporta</span>
+                </button>
               </div>
             </div>
 
-            {/* Fascia 2 dedicata: Switch Visualizzazione + Filtri + Esporta */}
+            {/* Fascia 2 dedicata: Switch Visualizzazione */}
             <div className="plan-toolbar-bar">
               <div className="segmented-control" role="group" aria-label="Visualizzazione piano">
                 <button
@@ -612,87 +765,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <span>Diagrammi Visivi</span>
                 </button>
               </div>
-
-              <div className="plan-filter-tools">
-                {operationalPlan.rows.length > 0 && resultDiameters.length > 1 && (
-                  <select
-                    className="compact-select plan-dia-select"
-                    aria-label="Filtra risultati per diametro"
-                    value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
-                    onChange={e =>
-                      setResultDiaFilter(
-                        e.target.value === 'all' ? 'all' : Number(e.target.value)
-                      )
-                    }
-                  >
-                    <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
-                    {resultDiameters.map(dia => (
-                      <option key={dia} value={String(dia)}>
-                        Solo Ø {dia} mm
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {operationalPlan.rows.length > 0 && (
-                  <form
-                    className="id-search-form"
-                    onSubmit={e => {
-                      e.preventDefault();
-                      idSearchInputRef.current?.blur();
-                    }}
-                  >
-                    <div className="id-search-wrap">
-                      <SearchIcon size={14} className="id-search-icon" />
-                      <input
-                        ref={idSearchInputRef}
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        enterKeyHint="done"
-                        autoComplete="off"
-                        className="id-search-input"
-                        value={idSearch}
-                        onChange={e => handleIdSearchChange(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            e.currentTarget.blur();
-                          }
-                        }}
-                        placeholder={maxBarId > 0 ? `ID (1–${maxBarId})` : 'Cerca ID'}
-                        aria-label={
-                          maxBarId > 0
-                            ? `Cerca per ID barra da 1 a ${maxBarId}`
-                            : 'Cerca per ID barra'
-                        }
-                      />
-                      {idSearch.length > 0 && (
-                        <button
-                          type="button"
-                          className="id-search-clear-btn"
-                          onClick={() => setIdSearch('')}
-                          title="Rimuovi filtro ID"
-                          aria-label="Rimuovi filtro ID"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                )}
-
-                <button
-                  type="button"
-                  className="panel-action-btn plan-export-btn"
-                  onClick={() => setExportModalOpen(true)}
-                  title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
-                  aria-label="Esporta o Stampa il Piano di Taglio"
-                >
-                  <OfficeExportPrintIcon size={16} />
-                  <span>Esporta</span>
-                </button>
-              </div>
             </div>
 
             {/* Barra avanzamento Checklist Cantiere (visibile nei Diagrammi Visivi) */}
@@ -701,7 +773,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 <div className="checklist-progress-bar">
                   <div className="checklist-progress-text">
                     <span>
-                      Avanzamento tagli officina:{' '}
+                      Avanzamento tagli:{' '}
                       <strong>
                         {completedOpsCount} / {totalOpsCount}
                       </strong>
@@ -731,6 +803,26 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <div className="panel-body">
               {displayMode === 'visual' ? (
                 <div className="visual-cutting-plan">
+                  {(resultDiaFilter !== 'all' || idSearch.trim() !== '') && (
+                    <div className="active-filter-notice" role="status">
+                      <span>
+                        Filtro attivo:
+                        {idSearch.trim() ? ` ID ${idSearch.trim()}` : ''}
+                        {idSearch.trim() && resultDiaFilter !== 'all' ? ' ·' : ''}
+                        {resultDiaFilter !== 'all' ? ` Ø ${resultDiaFilter} mm` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        className="link-action-btn"
+                        onClick={() => {
+                          setIdSearch('');
+                          setResultDiaFilter('all');
+                        }}
+                      >
+                        Rimuovi filtri
+                      </button>
+                    </div>
+                  )}
                   {filteredOperationsWithIndex.length === 0 ? (
                     <div className="empty-state-inline">
                       Nessuna barra corrisponde ai filtri selezionati.
@@ -763,13 +855,69 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <table className="data-table result-table" id="outputTable">
                     <thead>
                       <tr>
-                        <th>
-                          <span className="th-line1">ID</span>
-                          <span className="th-line2">n</span>
+                        <th className="th-filterable">
+                          {operationalPlan.rows.length > 0 ? (
+                            <button
+                              ref={idFilterBtnRef}
+                              type="button"
+                              className={`th-filter-btn ${
+                                idSearch.trim() ? 'is-filtered' : ''
+                              } ${openHeaderFilter === 'id' ? 'is-open' : ''}`}
+                              onClick={() => toggleHeaderFilter('id')}
+                              aria-expanded={openHeaderFilter === 'id'}
+                              aria-haspopup="dialog"
+                              title={
+                                idSearch.trim()
+                                  ? `Filtro ID attivo: ${idSearch.trim()}`
+                                  : 'Filtra per ID'
+                              }
+                            >
+                              <span className="th-filter-labels">
+                                <span className="th-line1">ID</span>
+                                <span className="th-line2">n</span>
+                              </span>
+                              <span className="th-filter-arrow" aria-hidden="true">
+                                ▾
+                              </span>
+                            </button>
+                          ) : (
+                            <>
+                              <span className="th-line1">ID</span>
+                              <span className="th-line2">n</span>
+                            </>
+                          )}
                         </th>
-                        <th>
-                          <span className="th-line1">Ø</span>
-                          <span className="th-line2">mm</span>
+                        <th className="th-filterable">
+                          {operationalPlan.rows.length > 0 ? (
+                            <button
+                              ref={diaFilterBtnRef}
+                              type="button"
+                              className={`th-filter-btn ${
+                                resultDiaFilter !== 'all' ? 'is-filtered' : ''
+                              } ${openHeaderFilter === 'dia' ? 'is-open' : ''}`}
+                              onClick={() => toggleHeaderFilter('dia')}
+                              aria-expanded={openHeaderFilter === 'dia'}
+                              aria-haspopup="dialog"
+                              title={
+                                resultDiaFilter !== 'all'
+                                  ? `Filtro diametro attivo: Ø ${resultDiaFilter} mm`
+                                  : 'Filtra per Diametro'
+                              }
+                            >
+                              <span className="th-filter-labels">
+                                <span className="th-line1">Ø</span>
+                                <span className="th-line2">mm</span>
+                              </span>
+                              <span className="th-filter-arrow" aria-hidden="true">
+                                ▾
+                              </span>
+                            </button>
+                          ) : (
+                            <>
+                              <span className="th-line1">Ø</span>
+                              <span className="th-line2">mm</span>
+                            </>
+                          )}
                         </th>
                         <th>
                           <span className="th-line1">N. barre</span>
@@ -1188,6 +1336,156 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               );
             }}
           />
+
+          {/* Popover filtri intestazione tabella Piano Operativo (ID e Diametro) */}
+          {openHeaderFilter && headerFilterPos && (
+            <div
+              ref={headerFilterPopoverRef}
+              className="th-filter-popover"
+              role="dialog"
+              aria-label={
+                openHeaderFilter === 'id' ? 'Filtra per ID barra' : 'Filtra per Diametro'
+              }
+              style={{
+                top: `${headerFilterPos.top}px`,
+                left: `${headerFilterPos.left}px`,
+                width: `${headerFilterPos.width}px`,
+              }}
+            >
+              {openHeaderFilter === 'id' ? (
+                <>
+                  <div className="th-filter-popover-head">
+                    <span className="th-filter-popover-title">Filtra per ID</span>
+                    {idSearch.trim() !== '' && (
+                      <button
+                        type="button"
+                        className="link-action-btn"
+                        onClick={() => {
+                          setIdSearch('');
+                          setOpenHeaderFilter(null);
+                        }}
+                      >
+                        Tutti
+                      </button>
+                    )}
+                  </div>
+                  <form
+                    className="th-filter-id-form"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      setOpenHeaderFilter(null);
+                    }}
+                  >
+                    <div className="id-search-wrap">
+                      <SearchIcon size={14} className="id-search-icon" />
+                      <input
+                        ref={idSearchInputRef}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        enterKeyHint="done"
+                        autoComplete="off"
+                        className="id-search-input"
+                        value={idSearch}
+                        onChange={e => handleIdSearchChange(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            setOpenHeaderFilter(null);
+                          }
+                        }}
+                        placeholder={maxBarId > 0 ? `Cerca ID (1-${maxBarId})` : 'Cerca ID'}
+                        aria-label={
+                          maxBarId > 0
+                            ? `Cerca per ID barra da 1 a ${maxBarId}`
+                            : 'Cerca per ID barra'
+                        }
+                      />
+                      {idSearch.length > 0 && (
+                        <button
+                          type="button"
+                          className="id-search-clear-btn"
+                          onClick={() => setIdSearch('')}
+                          title="Rimuovi filtro ID"
+                          aria-label="Rimuovi filtro ID"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                  {availableBarIds.length > 0 && (
+                    <div className="th-filter-id-grid" role="listbox" aria-label="Elenco ID">
+                      <button
+                        type="button"
+                        className={`th-filter-id-chip ${idSearch.trim() === '' ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setIdSearch('');
+                          setOpenHeaderFilter(null);
+                        }}
+                      >
+                        Tutti
+                      </button>
+                      {availableBarIds.map(id => {
+                        const active = idSearch.trim() === String(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            className={`th-filter-id-chip ${active ? 'is-selected' : ''}`}
+                            onClick={() => {
+                              setIdSearch(String(id));
+                              setOpenHeaderFilter(null);
+                            }}
+                          >
+                            {id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="th-filter-popover-head">
+                    <span className="th-filter-popover-title">Filtra per Diametro</span>
+                  </div>
+                  <div className="th-filter-option-list" role="listbox" aria-label="Elenco diametri">
+                    <button
+                      type="button"
+                      className={`th-filter-option ${resultDiaFilter === 'all' ? 'is-selected' : ''}`}
+                      onClick={() => {
+                        setResultDiaFilter('all');
+                        setOpenHeaderFilter(null);
+                      }}
+                    >
+                      <span>Tutti Ø</span>
+                      <span className="th-filter-option-count">{operationalPlan.rows.length}</span>
+                    </button>
+                    {resultDiameters.map(dia => {
+                      const active = resultDiaFilter === dia;
+                      return (
+                        <button
+                          key={dia}
+                          type="button"
+                          className={`th-filter-option ${active ? 'is-selected' : ''}`}
+                          onClick={() => {
+                            setResultDiaFilter(dia);
+                            setOpenHeaderFilter(null);
+                          }}
+                        >
+                          <span>Ø {dia} mm</span>
+                          <span className="th-filter-option-count">
+                            {resultDiameterCounts.get(dia) || 0}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

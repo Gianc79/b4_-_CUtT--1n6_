@@ -179,8 +179,10 @@ export function buildMasterTableXlsx(
 ): Uint8Array<ArrayBuffer> {
   const sheetName = labelName === 'giacenza' ? 'Giacenza' : 'Richiesta';
   const tableName = `${sheetName}_${formatTableDateStamp(exportDate)}`;
-  const lastRow = validRows.length + 1;
-  const tableRef = `A1:D${lastRow}`;
+  const lastDataRow = validRows.length + 1;
+  const totalRow = lastDataRow + 1;
+  const autoFilterRef = `A1:D${lastDataRow}`;
+  const tableRef = `A1:D${totalRow}`;
 
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -221,10 +223,14 @@ export function buildMasterTableXlsx(
    * 5: Corpo riga azzurra - Diametro (numFmtId=1 -> "0", Calibri 11, centrato H/V, sfondo azzurro #DCEEFF)
    * 6: Corpo riga azzurra - Numero/Lunghezza (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V, sfondo azzurro)
    * 7: Corpo riga azzurra - Peso (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V, sfondo azzurro)
+   * 8: Riga Totale - Testo/vuoto (Calibri 11 bold, centrato H/V, sfondo #EDF5FC)
+   * 9: Riga Totale - Intero semplice (numFmtId=1 -> "0", Calibri 11 bold, centrato H/V)
+   * 10: Riga Totale - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11 bold, centrato H/V)
+   * 11: Riga Totale - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11 bold, centrato H/V)
    */
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
+  <fonts count="3">
     <font>
       <sz val="11"/>
       <color rgb="FF0F172A"/>
@@ -238,8 +244,15 @@ export function buildMasterTableXlsx(
       <name val="Calibri"/>
       <family val="2"/>
     </font>
+    <font>
+      <b/>
+      <sz val="11"/>
+      <color rgb="FF0F172A"/>
+      <name val="Calibri"/>
+      <family val="2"/>
+    </font>
   </fonts>
-  <fills count="5">
+  <fills count="6">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill>
@@ -260,8 +273,14 @@ export function buildMasterTableXlsx(
         <bgColor indexed="64"/>
       </patternFill>
     </fill>
+    <fill>
+      <patternFill patternType="solid">
+        <fgColor rgb="FFEDF5FC"/>
+        <bgColor indexed="64"/>
+      </patternFill>
+    </fill>
   </fills>
-  <borders count="3">
+  <borders count="4">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
       <left style="thin"><color rgb="FF153A5E"/></left>
@@ -277,11 +296,18 @@ export function buildMasterTableXlsx(
       <bottom style="thin"><color rgb="FFBFDBFE"/></bottom>
       <diagonal/>
     </border>
+    <border>
+      <left style="thin"><color rgb="FF93C5FD"/></left>
+      <right style="thin"><color rgb="FF93C5FD"/></right>
+      <top style="medium"><color rgb="FF0F2942"/></top>
+      <bottom style="thin"><color rgb="FF93C5FD"/></bottom>
+      <diagonal/>
+    </border>
   </borders>
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="8">
+  <cellXfs count="12">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center" wrapText="1"/>
@@ -304,6 +330,18 @@ export function buildMasterTableXlsx(
     <xf numFmtId="4" fontId="0" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center"/>
     </xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="1" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="3" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="4" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
@@ -320,6 +358,10 @@ export function buildMasterTableXlsx(
     `<row r="1" ht="30" customHeight="1">${headerCells}</row>`,
   ];
 
+  let totalQty = 0;
+  let totalLengthCm = 0;
+  let totalWeightKg = 0;
+
   for (let i = 0; i < validRows.length; i++) {
     const r = validRows[i];
     const excelRow = i + 2;
@@ -335,6 +377,10 @@ export function buildMasterTableXlsx(
     const cachedWeight =
       Math.PI * Math.pow(d / 2000, 2) * STEEL_SPECIFIC_WEIGHT_KG_M3 * q * (l / 100);
 
+    totalQty += q;
+    totalLengthCm += q * l;
+    totalWeightKg += cachedWeight;
+
     rowsXmlParts.push(
       `<row r="${excelRow}" ht="15" customHeight="1">` +
         `<c r="A${excelRow}" s="${diaStyle}"><v>${d}</v></c>` +
@@ -344,6 +390,19 @@ export function buildMasterTableXlsx(
       `</row>`
     );
   }
+
+  const totalQtyFormula = `SUM(B2:B${lastDataRow})`;
+  const totalLenFormula = `SUMPRODUCT(B2:B${lastDataRow},C2:C${lastDataRow})`;
+  const totalWeightFormula = `SUM(D2:D${lastDataRow})`;
+
+  rowsXmlParts.push(
+    `<row r="${totalRow}" ht="18" customHeight="1">` +
+      `<c r="A${totalRow}" t="inlineStr" s="8"><is><t>Totale</t></is></c>` +
+      `<c r="B${totalRow}" s="10"><f>${totalQtyFormula}</f><v>${totalQty}</v></c>` +
+      `<c r="C${totalRow}" s="10"><f>${totalLenFormula}</f><v>${totalLengthCm}</v></c>` +
+      `<c r="D${totalRow}" s="11"><f>${totalWeightFormula}</f><v>${totalWeightKg}</v></c>` +
+    `</row>`
+  );
 
   // In OOXML width = 12 + 0.7109375 così Excel visualizza larghezza colonna esattamente pari a 12
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -369,13 +428,16 @@ export function buildMasterTableXlsx(
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/>
 </Relationships>`;
 
-  const tableColumnsXml = HEADERS.map(
-    (header, idx) => `<tableColumn id="${idx + 1}" name="${escapeXmlText(header)}"/>`
-  ).join('\n    ');
+  const tableColumnsXml = [
+    `<tableColumn id="1" name="${escapeXmlText(HEADERS[0])}" totalsRowLabel="Totale"/>`,
+    `<tableColumn id="2" name="${escapeXmlText(HEADERS[1])}" totalsRowFunction="custom"><totalsRowFormula>${totalQtyFormula}</totalsRowFormula></tableColumn>`,
+    `<tableColumn id="3" name="${escapeXmlText(HEADERS[2])}" totalsRowFunction="custom"><totalsRowFormula>${totalLenFormula}</totalsRowFormula></tableColumn>`,
+    `<tableColumn id="4" name="${escapeXmlText(HEADERS[3])}" totalsRowFunction="custom"><totalsRowFormula>${totalWeightFormula}</totalsRowFormula></tableColumn>`,
+  ].join('\n    ');
 
   const tableXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowShown="0">
-  <autoFilter ref="${tableRef}"/>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowCount="1" totalsRowShown="1">
+  <autoFilter ref="${autoFilterRef}"/>
   <tableColumns count="4">
     ${tableColumnsXml}
   </tableColumns>
@@ -458,8 +520,10 @@ export function buildCuttingPlanTableXlsx(
 
   const totalCols = headers.length;
   const lastColLetter = colIndexToLetter(totalCols - 1);
-  const lastRow = operations.length + 1;
-  const tableRef = `A1:${lastColLetter}${lastRow}`;
+  const lastDataRow = operations.length + 1;
+  const totalRow = lastDataRow + 1;
+  const autoFilterRef = `A1:${lastColLetter}${lastDataRow}`;
+  const tableRef = `A1:${lastColLetter}${totalRow}`;
 
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -500,10 +564,14 @@ export function buildCuttingPlanTableXlsx(
    * 5: Corpo riga azzurra - Intero semplice (numFmtId=1 -> "0", Calibri 11, centrato H/V)
    * 6: Corpo riga azzurra - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V)
    * 7: Corpo riga azzurra - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V)
+   * 8: Riga Totale - Testo/vuoto (Calibri 11 bold, centrato H/V, sfondo #EDF5FC)
+   * 9: Riga Totale - Intero semplice (numFmtId=1 -> "0", Calibri 11 bold, centrato H/V)
+   * 10: Riga Totale - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11 bold, centrato H/V)
+   * 11: Riga Totale - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11 bold, centrato H/V)
    */
   const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="2">
+  <fonts count="3">
     <font>
       <sz val="11"/>
       <color rgb="FF0F172A"/>
@@ -517,8 +585,15 @@ export function buildCuttingPlanTableXlsx(
       <name val="Calibri"/>
       <family val="2"/>
     </font>
+    <font>
+      <b/>
+      <sz val="11"/>
+      <color rgb="FF0F172A"/>
+      <name val="Calibri"/>
+      <family val="2"/>
+    </font>
   </fonts>
-  <fills count="5">
+  <fills count="6">
     <fill><patternFill patternType="none"/></fill>
     <fill><patternFill patternType="gray125"/></fill>
     <fill>
@@ -539,8 +614,14 @@ export function buildCuttingPlanTableXlsx(
         <bgColor indexed="64"/>
       </patternFill>
     </fill>
+    <fill>
+      <patternFill patternType="solid">
+        <fgColor rgb="FFEDF5FC"/>
+        <bgColor indexed="64"/>
+      </patternFill>
+    </fill>
   </fills>
-  <borders count="3">
+  <borders count="4">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
       <left style="thin"><color rgb="FF153A5E"/></left>
@@ -556,11 +637,18 @@ export function buildCuttingPlanTableXlsx(
       <bottom style="thin"><color rgb="FFBFDBFE"/></bottom>
       <diagonal/>
     </border>
+    <border>
+      <left style="thin"><color rgb="FF93C5FD"/></left>
+      <right style="thin"><color rgb="FF93C5FD"/></right>
+      <top style="medium"><color rgb="FF0F2942"/></top>
+      <bottom style="thin"><color rgb="FF93C5FD"/></bottom>
+      <diagonal/>
+    </border>
   </borders>
   <cellStyleXfs count="1">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
   </cellStyleXfs>
-  <cellXfs count="8">
+  <cellXfs count="12">
     <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
     <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center" wrapText="1"/>
@@ -583,6 +671,18 @@ export function buildCuttingPlanTableXlsx(
     <xf numFmtId="4" fontId="0" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
       <alignment horizontal="center" vertical="center"/>
     </xf>
+    <xf numFmtId="0" fontId="2" fillId="5" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="1" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="3" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="4" fontId="2" fillId="5" borderId="3" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
   </cellXfs>
   <cellStyles count="1">
     <cellStyle name="Normal" xfId="0" builtinId="0"/>
@@ -600,6 +700,14 @@ export function buildCuttingPlanTableXlsx(
     `<row r="1" ht="30" customHeight="1">${headerCells}</row>`,
   ];
 
+  const seenBarIds = new Set<number>();
+  let hasRecoveryRows = false;
+  let totalUsedBars = 0;
+  let totalUsedMeters = 0;
+  let totalScrapMeters = 0;
+  let totalWeightKg = 0;
+  const cutTotals = new Array<number>(cuts.length).fill(0);
+
   for (let i = 0; i < operations.length; i++) {
     const op = operations[i];
     const excelRow = i + 2;
@@ -608,9 +716,19 @@ export function buildCuttingPlanTableXlsx(
     const intSepStyle = isAltRow ? 6 : 3;
     const decStyle = isAltRow ? 7 : 4;
 
+    const barCountInt = Math.round(op.barCount);
     const barM = round2(op.barUnits / 100);
     const recM = round2(op.recoveryUnits / 100);
     const scrapM = round2(op.scrapUnits / 100);
+
+    if (op.isRecovery) hasRecoveryRows = true;
+    const barIdInt = Math.round(op.barId);
+    if (!seenBarIds.has(barIdInt)) {
+      seenBarIds.add(barIdInt);
+      totalUsedBars += barCountInt;
+    }
+    totalUsedMeters += barCountInt * (barM - recM);
+    totalScrapMeters += barCountInt * scrapM;
 
     // Formula Peso [kg] basata su Ø (col B), N. barre (col C), Barra (col D) e Recupero (col E)
     // (Barra - Recupero) evita il doppio conteggio degli spezzoni recuperati nelle righe successive
@@ -619,22 +737,24 @@ export function buildCuttingPlanTableXlsx(
       Math.PI *
       Math.pow(op.diameter / 2000, 2) *
       STEEL_SPECIFIC_WEIGHT_KG_M3 *
-      op.barCount *
+      barCountInt *
       (barM - recM);
+    totalWeightKg += cachedWeight;
 
     const cutCellsXml = cuts
       .map((d, cIdx) => {
         const colLetter = colIndexToLetter(6 + cIdx);
         const val = op.cutKey === resultKey(d.diameter, d.length) ? Math.round(op.cutCount) : 0;
+        cutTotals[cIdx] += barCountInt * val;
         return `<c r="${colLetter}${excelRow}" s="${intSepStyle}"><v>${val}</v></c>`;
       })
       .join('');
 
     rowsXmlParts.push(
       `<row r="${excelRow}" ht="15" customHeight="1">` +
-        `<c r="A${excelRow}" s="${intPlainStyle}"><v>${Math.round(op.barId)}</v></c>` +
+        `<c r="A${excelRow}" s="${intPlainStyle}"><v>${barIdInt}</v></c>` +
         `<c r="B${excelRow}" s="${intPlainStyle}"><v>${Math.round(op.diameter)}</v></c>` +
-        `<c r="C${excelRow}" s="${intSepStyle}"><v>${Math.round(op.barCount)}</v></c>` +
+        `<c r="C${excelRow}" s="${intSepStyle}"><v>${barCountInt}</v></c>` +
         `<c r="D${excelRow}" s="${decStyle}"><v>${barM}</v></c>` +
         `<c r="E${excelRow}" s="${decStyle}"><v>${recM}</v></c>` +
         `<c r="F${excelRow}" s="${decStyle}"><v>${scrapM}</v></c>` +
@@ -643,6 +763,36 @@ export function buildCuttingPlanTableXlsx(
       `</row>`
     );
   }
+
+  const totalBarsFormula = !hasRecoveryRows ? `SUM(C2:C${lastDataRow})` : null;
+  const totalMetersFormula = `SUMPRODUCT(C2:C${lastDataRow},D2:D${lastDataRow})-SUMPRODUCT(C2:C${lastDataRow},E2:E${lastDataRow})`;
+  const totalScrapFormula = `SUMPRODUCT(C2:C${lastDataRow},F2:F${lastDataRow})`;
+  const totalWeightFormula = `SUM(${lastColLetter}2:${lastColLetter}${lastDataRow})`;
+
+  const totalCutCellsXml = cuts
+    .map((_, cIdx) => {
+      const colLetter = colIndexToLetter(6 + cIdx);
+      const cutFormula = `SUMPRODUCT(C2:C${lastDataRow},${colLetter}2:${colLetter}${lastDataRow})`;
+      return `<c r="${colLetter}${totalRow}" s="10"><f>${cutFormula}</f><v>${cutTotals[cIdx]}</v></c>`;
+    })
+    .join('');
+
+  const totalBarsCellXml = totalBarsFormula
+    ? `<c r="C${totalRow}" s="10"><f>${totalBarsFormula}</f><v>${totalUsedBars}</v></c>`
+    : `<c r="C${totalRow}" s="10"><v>${totalUsedBars}</v></c>`;
+
+  rowsXmlParts.push(
+    `<row r="${totalRow}" ht="18" customHeight="1">` +
+      `<c r="A${totalRow}" s="8"/>` +
+      `<c r="B${totalRow}" t="inlineStr" s="8"><is><t>Totale</t></is></c>` +
+      totalBarsCellXml +
+      `<c r="D${totalRow}" s="11"><f>${totalMetersFormula}</f><v>${round2(totalUsedMeters)}</v></c>` +
+      `<c r="E${totalRow}" t="inlineStr" s="8"><is><t>—</t></is></c>` +
+      `<c r="F${totalRow}" s="11"><f>${totalScrapFormula}</f><v>${round2(totalScrapMeters)}</v></c>` +
+      totalCutCellsXml +
+      `<c r="${lastColLetter}${totalRow}" s="11"><f>${totalWeightFormula}</f><v>${totalWeightKg}</v></c>` +
+    `</row>`
+  );
 
   // In OOXML width = 12 + 0.7109375 così Excel visualizza larghezza colonna esattamente pari a 12
   const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -669,12 +819,41 @@ export function buildCuttingPlanTableXlsx(
 </Relationships>`;
 
   const tableColumnsXml = headers
-    .map((header, idx) => `<tableColumn id="${idx + 1}" name="${escapeXmlText(header)}"/>`)
+    .map((header, idx) => {
+      const id = idx + 1;
+      const escapedName = escapeXmlText(header);
+      if (idx === 0) {
+        return `<tableColumn id="${id}" name="${escapedName}"/>`;
+      }
+      if (idx === 1) {
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowLabel="Totale"/>`;
+      }
+      if (idx === 2) {
+        return totalBarsFormula
+          ? `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalBarsFormula}</totalsRowFormula></tableColumn>`
+          : `<tableColumn id="${id}" name="${escapedName}"/>`;
+      }
+      if (idx === 3) {
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalMetersFormula}</totalsRowFormula></tableColumn>`;
+      }
+      if (idx === 4) {
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowLabel="—"/>`;
+      }
+      if (idx === 5) {
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalScrapFormula}</totalsRowFormula></tableColumn>`;
+      }
+      if (idx === totalCols - 1) {
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalWeightFormula}</totalsRowFormula></tableColumn>`;
+      }
+      const colLetter = colIndexToLetter(idx);
+      const cutFormula = `SUMPRODUCT(C2:C${lastDataRow},${colLetter}2:${colLetter}${lastDataRow})`;
+      return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${cutFormula}</totalsRowFormula></tableColumn>`;
+    })
     .join('\n    ');
 
   const tableXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowShown="0">
-  <autoFilter ref="${tableRef}"/>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowCount="1" totalsRowShown="1">
+  <autoFilter ref="${autoFilterRef}"/>
   <tableColumns count="${totalCols}">
     ${tableColumnsXml}
   </tableColumns>
