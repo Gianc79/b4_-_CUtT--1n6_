@@ -214,7 +214,7 @@ export function buildMasterTableXlsx(
   /*
    * Mappa stili cellXfs:
    * 0: Default (Calibri 11)
-   * 1: Intestazione Tabella (Calibri 12 bold bianco #FFFFFF su sfondo blu #1E3A8A, centrato H/V, wrapText)
+   * 1: Intestazione Tabella (Calibri 12 bold bianco #FFFFFF su sfondo blu bottom-nav #0F2942, centrato H/V, wrapText)
    * 2: Corpo riga bianca - Diametro (numFmtId=1 -> "0", Calibri 11, centrato H/V, sfondo bianco #FFFFFF)
    * 3: Corpo riga bianca - Numero/Lunghezza (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V, sfondo bianco)
    * 4: Corpo riga bianca - Peso (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V, sfondo bianco)
@@ -244,7 +244,7 @@ export function buildMasterTableXlsx(
     <fill><patternFill patternType="gray125"/></fill>
     <fill>
       <patternFill patternType="solid">
-        <fgColor rgb="FF1E3A8A"/>
+        <fgColor rgb="FF0F2942"/>
         <bgColor indexed="64"/>
       </patternFill>
     </fill>
@@ -264,10 +264,10 @@ export function buildMasterTableXlsx(
   <borders count="3">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
-      <left style="thin"><color rgb="FF1E40AF"/></left>
-      <right style="thin"><color rgb="FF1E40AF"/></right>
-      <top style="thin"><color rgb="FF1E40AF"/></top>
-      <bottom style="thin"><color rgb="FF1E40AF"/></bottom>
+      <left style="thin"><color rgb="FF153A5E"/></left>
+      <right style="thin"><color rgb="FF153A5E"/></right>
+      <top style="thin"><color rgb="FF153A5E"/></top>
+      <bottom style="thin"><color rgb="FF153A5E"/></bottom>
       <diagonal/>
     </border>
     <border>
@@ -493,7 +493,7 @@ export function buildCuttingPlanTableXlsx(
   /*
    * Mappa stili cellXfs:
    * 0: Default (Calibri 11)
-   * 1: Intestazione Tabella (Calibri 12 bold bianco #FFFFFF su sfondo blu #1E3A8A, centrato H/V, wrapText)
+   * 1: Intestazione Tabella (Calibri 12 bold bianco #FFFFFF su sfondo blu bottom-nav #0F2942, centrato H/V, wrapText)
    * 2: Corpo riga bianca - Intero semplice (numFmtId=1 -> "0", Calibri 11, centrato H/V)
    * 3: Corpo riga bianca - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V)
    * 4: Corpo riga bianca - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V)
@@ -523,7 +523,7 @@ export function buildCuttingPlanTableXlsx(
     <fill><patternFill patternType="gray125"/></fill>
     <fill>
       <patternFill patternType="solid">
-        <fgColor rgb="FF1E3A8A"/>
+        <fgColor rgb="FF0F2942"/>
         <bgColor indexed="64"/>
       </patternFill>
     </fill>
@@ -543,10 +543,10 @@ export function buildCuttingPlanTableXlsx(
   <borders count="3">
     <border><left/><right/><top/><bottom/><diagonal/></border>
     <border>
-      <left style="thin"><color rgb="FF1E40AF"/></left>
-      <right style="thin"><color rgb="FF1E40AF"/></right>
-      <top style="thin"><color rgb="FF1E40AF"/></top>
-      <bottom style="thin"><color rgb="FF1E40AF"/></bottom>
+      <left style="thin"><color rgb="FF153A5E"/></left>
+      <right style="thin"><color rgb="FF153A5E"/></right>
+      <top style="thin"><color rgb="FF153A5E"/></top>
+      <bottom style="thin"><color rgb="FF153A5E"/></bottom>
       <diagonal/>
     </border>
     <border>

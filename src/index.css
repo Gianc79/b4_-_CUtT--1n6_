@@ -64,6 +64,7 @@
   --bar-cut: #16a34a;
   --bar-recovery: #2563eb;
   --bar-scrap: #dc2626;
+  --kpi-ring-track: #dce5f0;
 
   /* Table Header & Totals */
   --th-bg: #132f4c;
@@ -133,6 +134,7 @@
   --danger-soft: rgba(239, 68, 68, 0.14);
   --danger-border: rgba(239, 68, 68, 0.36);
   --danger-ink: #fca5a5;
+  --kpi-ring-track: #26354d;
 
   --th-bg: #1a2840;
   --th-gradient: linear-gradient(180deg, #1e314d 0%, #152338 100%);
@@ -1012,39 +1014,69 @@ textarea:focus-visible {
   align-self: end;
 }
 
-.kpi-meta-with-badge {
-  display: inline-flex;
+.kpi-card-with-ring {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: nowrap;
-  min-width: 0;
+  justify-content: space-between;
+  gap: 8px;
 }
 
-.kpi-pct-badge {
+.kpi-card-left {
+  display: grid;
+  grid-template-rows: auto auto auto;
+  row-gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.kpi-scrap-meta {
+  color: var(--danger-ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.kpi-ring-wrap {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 22px;
-  padding: 2px 7px;
-  border-radius: 7px;
+}
+
+.kpi-ring-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.kpi-ring-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 9.5px;
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-  white-space: nowrap;
-  flex-shrink: 0;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
-.kpi-pct-badge.is-good {
-  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
-  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.26);
-}
-
-.kpi-pct-badge.is-danger {
-  background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
-  box-shadow: 0 2px 6px rgba(220, 38, 38, 0.26);
+@media (max-width: 390px) {
+  .kpi-card-with-ring {
+    gap: 5px;
+  }
+  .kpi-ring-wrap {
+    width: 44px;
+    height: 44px;
+  }
+  .kpi-ring-text {
+    font-size: 8.8px;
+  }
 }
 
 .kpi-grid-2 .kpi-meta {
@@ -1697,11 +1729,19 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 }
 
 .diameter-option-checkbox {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   margin: 0;
-  accent-color: var(--info);
   flex-shrink: 0;
+}
+
+.diameter-option-checkbox:checked {
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  border-color: #1e40af;
+  box-shadow:
+    0 2px 0 #1e3a8a,
+    0 3px 6px rgba(37, 99, 235, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
 }
 
 .diameter-option-dia {
@@ -2177,7 +2217,8 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 .plan-filter-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 6px;
   width: 100%;
   flex-wrap: nowrap;
 }
@@ -2185,31 +2226,33 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 @media (min-width: 768px) {
   .plan-filter-tools {
     width: auto;
-    justify-content: flex-end;
+    gap: 8px;
   }
 }
 
 .plan-dia-select {
   flex: 1 1 0%;
   min-width: 0;
+  padding: 0 8px;
 }
 
 @media (min-width: 768px) {
   .plan-dia-select {
     flex: 0 0 auto;
-    min-width: 142px;
+    min-width: 138px;
+    padding: 0 10px;
   }
 }
 
 .id-search-form {
   margin: 0;
-  flex: 1 1 0%;
-  min-width: 0;
+  flex: 0 1 118px;
+  min-width: 102px;
 }
 
 @media (min-width: 768px) {
   .id-search-form {
-    flex: 0 0 auto;
+    flex: 0 0 128px;
   }
 }
 
@@ -2222,7 +2265,7 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 
 .id-search-icon {
   position: absolute;
-  left: 10px;
+  left: 8px;
   color: var(--muted);
   pointer-events: none;
 }
@@ -2230,20 +2273,20 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 .id-search-input {
   height: 36px;
   width: 100%;
-  min-width: 144px;
-  padding: 0 32px 0 30px;
+  min-width: 0;
+  padding: 0 26px 0 26px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
-@media (min-width: 768px) {
-  .id-search-input {
-    width: 164px;
-  }
+.plan-export-btn {
+  padding: 0 10px !important;
+  font-size: 12.5px !important;
+  flex-shrink: 0;
 }
 
 .id-search-clear-btn {
@@ -2407,11 +2450,103 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
   letter-spacing: -0.015em;
 }
 
+/* Checkbox 3D tattili in tutta l'applicazione */
 .table-checkbox {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1.5px solid #94a3b8;
+  background: linear-gradient(180deg, #ffffff 0%, #e6edf6 100%);
+  box-shadow:
+    0 2px 0 #94a3b8,
+    0 3px 5px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   cursor: pointer;
+  vertical-align: middle;
+  transition:
+    transform 0.1s ease,
+    background 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.table-checkbox:hover:not(:disabled) {
+  border-color: var(--info);
+}
+
+.table-checkbox:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 0 #94a3b8,
+    inset 0 1px 2px rgba(15, 23, 42, 0.18);
+}
+
+.table-checkbox:checked,
+.table-checkbox:indeterminate {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #047857;
+  box-shadow:
+    0 2px 0 #065f46,
+    0 3px 6px rgba(5, 150, 105, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+.table-checkbox:checked::after {
+  content: "";
+  width: 5px;
+  height: 10px;
+  border: solid #ffffff;
+  border-width: 0 2.4px 2.4px 0;
+  transform: translateY(-1px) rotate(42deg);
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.22));
+}
+
+.table-checkbox:indeterminate::after {
+  content: "";
+  width: 10px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.22);
+}
+
+.table-checkbox:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-theme="dark"] .table-checkbox {
+  border-color: #475569;
+  background: linear-gradient(180deg, #253651 0%, #162235 100%);
+  box-shadow:
+    0 2px 0 #0a111d,
+    0 3px 6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="dark"] .table-checkbox:checked,
+html[data-theme="dark"] .table-checkbox:indeterminate {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #047857;
+  box-shadow:
+    0 2px 0 #064e3b,
+    0 3px 8px rgba(16, 185, 129, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+html[data-theme="dark"] .diameter-option-checkbox:checked {
+  background: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
+  border-color: #1e40af;
+  box-shadow:
+    0 2px 0 #172554,
+    0 3px 8px rgba(59, 130, 246, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .panel-footer-actions {
@@ -2463,20 +2598,57 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 .cut-check-btn {
   width: 24px;
   height: 24px;
-  border-radius: 6px;
-  border: 1.5px solid var(--border-strong);
-  background: var(--surface);
+  border-radius: 7px;
+  border: 1.5px solid #94a3b8;
+  background: linear-gradient(180deg, #ffffff 0%, #e6edf6 100%);
+  box-shadow:
+    0 2px 0 #94a3b8,
+    0 3px 5px rgba(15, 23, 42, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
   color: #ffffff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition:
+    transform 0.1s ease,
+    background 0.14s ease,
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.cut-check-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 1px 0 #94a3b8,
+    inset 0 1px 2px rgba(15, 23, 42, 0.18);
 }
 
 .cut-check-btn.checked {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #047857;
+  box-shadow:
+    0 2px 0 #065f46,
+    0 3px 6px rgba(5, 150, 105, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+
+html[data-theme="dark"] .cut-check-btn {
+  border-color: #475569;
+  background: linear-gradient(180deg, #253651 0%, #162235 100%);
+  box-shadow:
+    0 2px 0 #0a111d,
+    0 3px 6px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+html[data-theme="dark"] .cut-check-btn.checked {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: #047857;
+  box-shadow:
+    0 2px 0 #064e3b,
+    0 3px 8px rgba(16, 185, 129, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .diagram-id-tag {
@@ -3695,7 +3867,8 @@ html[data-theme="dark"] .sort-dialog-head .in-app-modal-close:hover {
     break-after: avoid;
   }
 
-  .print-diagram-page img {
+  .print-diagram-page img,
+  .print-diagram-page canvas {
     width: 100%;
     height: 100%;
     object-fit: contain;

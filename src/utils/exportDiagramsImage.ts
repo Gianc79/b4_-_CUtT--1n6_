@@ -266,11 +266,11 @@ function buildPages(operations: DiagramOperationItem[]): DiagramOperationItem[][
   return pages;
 }
 
-function renderA4PagesToDataUrls(
+function renderA4PagesToCanvases(
   operations: DiagramOperationItem[],
   result: OptimizationResult,
   projectName?: string
-): string[] {
+): HTMLCanvasElement[] {
   const dpr = 2;
   const baseWidth = 960;
   const cardHeight = 114;
@@ -295,7 +295,7 @@ function renderA4PagesToDataUrls(
   const headerSummaryText = `Barre utilizzate: ${usedBarsList.join('  |  ') || 'Nessuna'}`;
   const cleanProject = projectName?.trim() || '';
 
-  const pageImages: string[] = [];
+  const pageCanvases: HTMLCanvasElement[] = [];
 
   for (let pIdx = 0; pIdx < totalPages; pIdx++) {
     const pageOps = pages[pIdx];
@@ -386,10 +386,44 @@ function renderA4PagesToDataUrls(
     ctx.fillText(`Pagina ${pIdx + 1} / ${totalPages}`, baseWidth - 24, a4PageHeight - 16);
     ctx.textAlign = 'left';
 
-    pageImages.push(pageCanvas.toDataURL('image/png'));
+    pageCanvases.push(pageCanvas);
   }
 
-  return pageImages;
+  return pageCanvases;
+}
+
+function renderA4PagesToDataUrls(
+  operations: DiagramOperationItem[],
+  result: OptimizationResult,
+  projectName?: string
+): string[] {
+  return renderA4PagesToCanvases(operations, result, projectName).map(c =>
+    c.toDataURL('image/png')
+  );
+}
+
+function buildA4PdfBytes(pageImages: string[]): Uint8Array<ArrayBuffer> {
+  const doc = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+  });
+
+  pageImages.forEach((imgData, idx) => {
+    if (idx > 0) doc.addPage();
+    doc.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
+  });
+
+  return new Uint8Array(doc.output('arraybuffer'));
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 /**
@@ -532,25 +566,14 @@ export async function downloadDiagramsPdf(
 
   try {
     const pageImages = renderA4PagesToDataUrls(operations, result, projectName);
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
-    });
-
-    pageImages.forEach((imgData, idx) => {
-      if (idx > 0) doc.addPage();
-      doc.addImage(imgData, 'PNG', 0, 0, 210, 297, undefined, 'FAST');
-    });
-
-    const pdfArrayBuffer = doc.output('arraybuffer');
+    const pdfBytes = buildA4PdfBytes(pageImages);
     const fileName = buildExportFileName('piano-taglio', 'pdf', projectName);
     const mime = 'application/pdf';
 
     try {
       const saveRes = await saveWithPicker({
         name: fileName,
-        content: new Uint8Array(pdfArrayBuffer),
+        content: pdfBytes,
         type: mime,
         description: 'Piano Operativo di Taglio PDF',
         extension: '.pdf',
@@ -562,35 +585,119 @@ export async function downloadDiagramsPdf(
       }
     } catch (_) {}
 
-    download(fileName, new Uint8Array(pdfArrayBuffer), mime);
+    download(fileName, pdfBytes, mime);
     onToast('PDF scaricato');
   } catch (e: any) {
     onToast(`Errore generazione PDF: ${e?.message || 'riprova'}`);
   }
 }
 
+async function shareOrDownloadPdfForPrint(
+  pdfBytes: Uint8Array,
+  docTitle: string,
+  projectName: string | undefined,
+  onToast: (msg: string) => void
+): Promise<void> {
+  const fileName = buildExportFileName('piano-taglio', 'pdf', projectName);
+  const mime = 'application/pdf';
+  const pdfCopy = new Uint8Array(pdfBytes.length);
+  pdfCopy.set(pdfBytes);
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      const pdfFile = new File([pdfCopy.buffer], fileName, { type: mime });
+      const canShare =
+        typeof navigator.canShare !== 'function' ||
+        navigator.canShare({ files: [pdfFile] });
+      if (canShare) {
+        await navigator.share({
+          title: docTitle,
+          files: [pdfFile],
+        });
+        return;
+      }
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return;
+  }
+
+  try {
+    const saveRes = await saveWithPicker({
+      name: fileName,
+      content: pdfCopy,
+      type: mime,
+      description: 'Piano Operativo di Taglio PDF',
+      extension: '.pdf',
+    });
+    if (saveRes.cancelled) return;
+    if (saveRes.supported) {
+      onToast('PDF salvato: aprilo sul telefono e tocca Stampa');
+      return;
+    }
+  } catch (_) {}
+
+  download(fileName, pdfCopy, mime);
+  onToast('PDF pronto: aprilo sul telefono e seleziona Stampa');
+}
+
 /**
- * Apre l'anteprima di stampa nativa A4 ad alta definizione usando un contenitore
- * dedicato nel documento principale (@media print) così da funzionare in modo
- * affidabile su browser desktop, smartphone, PWA e WebView.
+ * Avvia la stampa nativa A4 ad alta definizione con strategia multi-piattaforma:
+ * 1) APK Android (Capacitor): usa direttamente Android PrintManager (printPdf) per
+ *    aprire lo spooler di stampa Android con tutte le stampanti Wi-Fi in rete.
+ * 2) Browser desktop / Chrome Android: stampa sincrona dei <canvas> A4 nel gesture
+ *    del clic (senza await) così Chrome mantiene l'attivazione utente.
+ * 3) Fallback PWA/WebView Android: se window.print() viene ignorato silenziosamente,
+ *    apre la condivisione nativa Android del PDF (da cui selezionare Stampa) o salva il PDF.
  */
-export async function exportDiagramsAsPdf(
+export function exportDiagramsAsPdf(
   operations: DiagramOperationItem[],
   result: OptimizationResult,
   onToast: (msg: string) => void,
   projectName?: string
-): Promise<void> {
+): void {
   if (!operations || operations.length === 0) {
     onToast('Nessun diagramma disponibile da stampare');
     return;
   }
 
-  const pageImages = renderA4PagesToDataUrls(operations, result, projectName);
-  if (pageImages.length === 0) {
+  const pageCanvases = renderA4PagesToCanvases(operations, result, projectName);
+  if (pageCanvases.length === 0) {
     onToast('Impossibile preparare le pagine di stampa');
     return;
   }
 
+  const docTitle = projectName?.trim()
+    ? `Piano di Taglio — ${projectName.trim()} (${APP_VERSION_LABEL})`
+    : `Piano Operativo di Taglio — ${APP_VERSION_LABEL}`;
+
+  const nativeSaver = (window as any)?.AndroidFileSaver;
+
+  // Livello 1: APK Android con bridge nativo PrintManager
+  if (nativeSaver && typeof nativeSaver.printPdf === 'function') {
+    try {
+      const pageImages = pageCanvases.map(c => c.toDataURL('image/png'));
+      const pdfBytes = buildA4PdfBytes(pageImages);
+      const base64Pdf = uint8ArrayToBase64(pdfBytes);
+      const started = nativeSaver.printPdf(docTitle, base64Pdf);
+      if (started) {
+        return;
+      }
+    } catch (_) {
+      // Prosegue verso il fallback
+    }
+  }
+
+  // APK Android precedente (WebView senza printPdf): window.print() è ignorato su WebView
+  if (nativeSaver && typeof nativeSaver.printPdf !== 'function') {
+    try {
+      const pageImages = pageCanvases.map(c => c.toDataURL('image/png'));
+      const pdfBytes = buildA4PdfBytes(pageImages);
+      void shareOrDownloadPdfForPrint(pdfBytes, docTitle, projectName, onToast);
+      return;
+    } catch (_) {}
+  }
+
+  // Livello 2: stampa sincrona nel documento principale con <canvas> già rasterizzati
   const PRINT_ROOT_ID = 'print-diagrams-root';
   const existing = document.getElementById(PRINT_ROOT_ID);
   if (existing) existing.remove();
@@ -600,53 +707,43 @@ export async function exportDiagramsAsPdf(
   printRoot.className = 'print-diagrams-root';
   printRoot.setAttribute('aria-hidden', 'true');
 
-  const imgElements: HTMLImageElement[] = [];
-  pageImages.forEach((src, i) => {
+  pageCanvases.forEach(canvas => {
     const pageDiv = document.createElement('div');
     pageDiv.className = 'print-diagram-page';
-    const img = document.createElement('img');
-    img.src = src;
-    img.alt = `Pagina ${i + 1}`;
-    pageDiv.appendChild(img);
+    pageDiv.appendChild(canvas);
     printRoot.appendChild(pageDiv);
-    imgElements.push(img);
   });
 
   document.body.appendChild(printRoot);
 
-  // Attende la decodifica delle immagini prima di aprire l'anteprima di stampa
-  await Promise.race([
-    Promise.all(
-      imgElements.map(img => {
-        if (typeof img.decode === 'function') {
-          return img.decode().catch(() => {});
-        }
-        if (img.complete) return Promise.resolve();
-        return new Promise<void>(resolve => {
-          img.onload = () => resolve();
-          img.onerror = () => resolve();
-        });
-      })
-    ),
-    new Promise<void>(resolve => setTimeout(resolve, 700)),
-  ]);
-
   const prevTitle = document.title;
-  const docTitle = projectName?.trim()
-    ? `Piano di Taglio — ${projectName.trim()} (${APP_VERSION_LABEL})`
-    : `Piano Operativo di Taglio — ${APP_VERSION_LABEL}`;
-
   document.title = docTitle;
   document.body.classList.add('is-printing-diagrams');
 
   let isCleanedUp = false;
+  let printDialogOpened = false;
   const mediaQuery =
     typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+
+  const onBeforePrint = () => {
+    printDialogOpened = true;
+  };
+
+  const onWindowBlur = () => {
+    printDialogOpened = true;
+  };
+
+  const onVisibilityChange = () => {
+    if (document.hidden) printDialogOpened = true;
+  };
 
   const cleanup = () => {
     if (isCleanedUp) return;
     isCleanedUp = true;
+    window.removeEventListener('beforeprint', onBeforePrint);
     window.removeEventListener('afterprint', cleanup);
+    window.removeEventListener('blur', onWindowBlur);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
     if (mediaQuery) {
       try {
         mediaQuery.removeEventListener('change', onMediaChange);
@@ -660,26 +757,67 @@ export async function exportDiagramsAsPdf(
   };
 
   const onMediaChange = (e: MediaQueryListEvent) => {
-    if (!e.matches) cleanup();
+    if (e.matches) {
+      printDialogOpened = true;
+    } else {
+      cleanup();
+    }
   };
 
+  window.addEventListener('beforeprint', onBeforePrint);
   window.addEventListener('afterprint', cleanup, { once: true });
+  window.addEventListener('blur', onWindowBlur, { once: true });
+  document.addEventListener('visibilitychange', onVisibilityChange);
   if (mediaQuery) {
     try {
       mediaQuery.addEventListener('change', onMediaChange);
     } catch (_) {}
   }
 
-  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  // Forza il reflow sincrono prima della stampa senza perdere il gesture utente
+  void printRoot.offsetHeight;
 
+  let printThrew = false;
   try {
     window.focus();
     window.print();
   } catch (_) {
-    onToast('Impossibile aprire la finestra di stampa su questo dispositivo');
+    printThrew = true;
+  }
+
+  if (printThrew) {
+    const pageImages = pageCanvases.map(c => c.toDataURL('image/png'));
     cleanup();
+    try {
+      const pdfBytes = buildA4PdfBytes(pageImages);
+      void shareOrDownloadPdfForPrint(pdfBytes, docTitle, projectName, onToast);
+    } catch (_) {
+      onToast('Impossibile aprire la finestra di stampa su questo dispositivo');
+    }
     return;
   }
 
-  setTimeout(cleanup, 60000);
+  // Livello 3: su alcuni browser/PWA Android window.print() non lancia eccezioni ma viene ignorato.
+  // Se dopo 600ms nessun evento di stampa/focus è scattato, propone il PDF tramite condivisione Android.
+  const isMobileUa =
+    typeof navigator !== 'undefined' &&
+    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+
+  if (isMobileUa) {
+    window.setTimeout(() => {
+      if (isCleanedUp || printDialogOpened || document.hidden || !document.hasFocus()) {
+        return;
+      }
+      const pageImages = pageCanvases.map(c => c.toDataURL('image/png'));
+      cleanup();
+      try {
+        const pdfBytes = buildA4PdfBytes(pageImages);
+        void shareOrDownloadPdfForPrint(pdfBytes, docTitle, projectName, onToast);
+      } catch (_) {
+        onToast('Usa "Scarica PDF" e stampa il file dal visualizzatore del telefono');
+      }
+    }, 600);
+  }
+
+  window.setTimeout(cleanup, 60000);
 }

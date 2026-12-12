@@ -53,6 +53,72 @@ export function getOperationKey(op: OperationalRow, idx: number): string {
   return `${op.barId}_${op.diameter}_${op.barUnits}_${op.cutLength}_${op.cutCount}_${op.isRecovery ? 'r' : 'o'}_${idx}`;
 }
 
+interface KpiDonutRingProps {
+  percent: number;
+  label: string;
+  progressColor: string;
+  trackColor: string;
+  textColor?: string;
+  ariaLabel: string;
+}
+
+const KpiDonutRing: React.FC<KpiDonutRingProps> = ({
+  percent,
+  label,
+  progressColor,
+  trackColor,
+  textColor,
+  ariaLabel,
+}) => {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const size = 50;
+  const strokeWidth = 5.5;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clamped / 100);
+
+  return (
+    <div className="kpi-ring-wrap" role="img" aria-label={ariaLabel}>
+      <svg
+        className="kpi-ring-svg"
+        viewBox={`0 0 ${size} ${size}`}
+        width={size}
+        height={size}
+        aria-hidden="true"
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+        />
+        {clamped > 0 && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            fill="none"
+            stroke={progressColor}
+            strokeWidth={strokeWidth}
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            strokeLinecap={clamped >= 99.95 ? 'butt' : 'round'}
+            transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          />
+        )}
+      </svg>
+      <span
+        className="kpi-ring-text"
+        style={textColor ? { color: textColor } : undefined}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};
+
 export const ResultsView: React.FC<ResultsViewProps> = ({
   result,
   projectName,
@@ -293,6 +359,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     completedSet.has(getOperationKey(op, idx))
   ).length;
 
+  const fulfillmentPct = result
+    ? result.allFulfilled
+      ? 100
+      : Math.max(0, Math.min(100, (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100))
+    : 0;
+  const yieldPct =
+    result && result.usedMeters > 0
+      ? Math.max(0, Math.min(100, 100 - result.scrapPct))
+      : 0;
+  const fulfillmentRingLabel =
+    fulfillmentPct >= 99.95
+      ? '100%'
+      : fulfillmentPct <= 0.05
+      ? '0%'
+      : `${fmt(fulfillmentPct, 1)}%`;
+  const yieldRingLabel =
+    result && result.usedMeters > 0
+      ? yieldPct >= 99.95
+        ? '100%'
+        : `${fmt(yieldPct, 1)}%`
+      : '0%';
+
   return (
     <section className="page active" id="page-results">
       {/* Intestazione Ottimizza */}
@@ -445,31 +533,39 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <div className="kpi-meta">Totale distinta</div>
             </div>
 
-            <div className="kpi-card">
-              <div className="kpi-label">Pezzi evasi</div>
-              <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
-              <div className="kpi-meta kpi-meta-with-badge">
-                <span className="kpi-pct-badge is-good">
-                  {result.allFulfilled
-                    ? '100%'
-                    : `${fmt(
-                        (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100,
-                        1
-                      )}%`}
-                </span>
-                <span>{result.allFulfilled ? 'evaso' : 'evasione'}</span>
+            <div className="kpi-card kpi-card-with-ring">
+              <div className="kpi-card-left">
+                <div className="kpi-label">Pezzi evasi</div>
+                <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
+                <div className="kpi-meta">su {intFmt(result.requestedPieces)} pz</div>
               </div>
+              <KpiDonutRing
+                percent={fulfillmentPct}
+                label={fulfillmentRingLabel}
+                progressColor="var(--bar-cut)"
+                trackColor="var(--kpi-ring-track)"
+                textColor="var(--accent-ink)"
+                ariaLabel={`Evasione ${fulfillmentRingLabel}`}
+              />
             </div>
 
-            <div className="kpi-card">
-              <div className="kpi-label">Sfrido totale</div>
-              <div className="kpi-value kpi-value-warn">
-                {fmt(result.scrapMeters)} <span className="kpi-unit">m</span>
+            <div className="kpi-card kpi-card-with-ring">
+              <div className="kpi-card-left">
+                <div className="kpi-label">Resa totale</div>
+                <div className="kpi-value kpi-value-good">
+                  {fmt(result.netMeters)} <span className="kpi-unit">m</span>
+                </div>
+                <div className="kpi-meta kpi-scrap-meta">
+                  Sfrido {fmt(result.scrapMeters)} m
+                </div>
               </div>
-              <div className="kpi-meta kpi-meta-with-badge">
-                <span className="kpi-pct-badge is-danger">{fmt(result.scrapPct, 1)}%</span>
-                <span>barre usate</span>
-              </div>
+              <KpiDonutRing
+                percent={yieldPct}
+                label={yieldRingLabel}
+                progressColor="var(--bar-cut)"
+                trackColor={result.usedMeters > 0 ? 'var(--bar-scrap)' : 'var(--kpi-ring-track)'}
+                ariaLabel={`Resa ${yieldRingLabel}, sfrido ${fmt(result.scrapPct, 1)}%`}
+              />
             </div>
 
             <div className="kpi-card">
@@ -483,7 +579,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
           {/* Piano Operativo di Taglio */}
           <div className="panel cutting-plan-panel">
-            {/* Fascia 1: Titolo azzurro sfumato + Azione Esporta / Stampa */}
+            {/* Fascia 1: Solo etichetta titolo azzurro sfumato */}
             <div className="panel-head plan-panel-head">
               <div className="plan-head-top">
                 <div className="section-title-with-info">
@@ -493,21 +589,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     label="Informazioni sul Piano Operativo di Taglio"
                   />
                 </div>
-
-                <button
-                  type="button"
-                  className="panel-action-btn plan-export-btn"
-                  onClick={() => setExportModalOpen(true)}
-                  title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
-                  aria-label="Esporta o Stampa il Piano di Taglio"
-                >
-                  <OfficeExportPrintIcon size={16} />
-                  <span>Esporta / Stampa</span>
-                </button>
               </div>
             </div>
 
-            {/* Fascia 2 dedicata: Switch Visualizzazione + Filtri Operativi */}
+            {/* Fascia 2 dedicata: Switch Visualizzazione + Filtri + Esporta */}
             <div className="plan-toolbar-bar">
               <div className="segmented-control" role="group" aria-label="Visualizzazione piano">
                 <button
@@ -528,28 +613,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                 </button>
               </div>
 
-              {operationalPlan.rows.length > 0 && (
-                <div className="plan-filter-tools">
-                  {resultDiameters.length > 1 && (
-                    <select
-                      className="compact-select plan-dia-select"
-                      aria-label="Filtra risultati per diametro"
-                      value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
-                      onChange={e =>
-                        setResultDiaFilter(
-                          e.target.value === 'all' ? 'all' : Number(e.target.value)
-                        )
-                      }
-                    >
-                      <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
-                      {resultDiameters.map(dia => (
-                        <option key={dia} value={String(dia)}>
-                          Solo Ø {dia} mm
-                        </option>
-                      ))}
-                    </select>
-                  )}
+              <div className="plan-filter-tools">
+                {operationalPlan.rows.length > 0 && resultDiameters.length > 1 && (
+                  <select
+                    className="compact-select plan-dia-select"
+                    aria-label="Filtra risultati per diametro"
+                    value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
+                    onChange={e =>
+                      setResultDiaFilter(
+                        e.target.value === 'all' ? 'all' : Number(e.target.value)
+                      )
+                    }
+                  >
+                    <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
+                    {resultDiameters.map(dia => (
+                      <option key={dia} value={String(dia)}>
+                        Solo Ø {dia} mm
+                      </option>
+                    ))}
+                  </select>
+                )}
 
+                {operationalPlan.rows.length > 0 && (
                   <form
                     className="id-search-form"
                     onSubmit={e => {
@@ -575,7 +660,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             e.currentTarget.blur();
                           }
                         }}
-                        placeholder={maxBarId > 0 ? `Cerca ID (1–${maxBarId})` : 'Cerca ID...'}
+                        placeholder={maxBarId > 0 ? `ID (1–${maxBarId})` : 'Cerca ID'}
                         aria-label={
                           maxBarId > 0
                             ? `Cerca per ID barra da 1 a ${maxBarId}`
@@ -595,8 +680,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       )}
                     </div>
                   </form>
-                </div>
-              )}
+                )}
+
+                <button
+                  type="button"
+                  className="panel-action-btn plan-export-btn"
+                  onClick={() => setExportModalOpen(true)}
+                  title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
+                  aria-label="Esporta o Stampa il Piano di Taglio"
+                >
+                  <OfficeExportPrintIcon size={16} />
+                  <span>Esporta</span>
+                </button>
+              </div>
             </div>
 
             {/* Barra avanzamento Checklist Cantiere (visibile nei Diagrammi Visivi) */}
