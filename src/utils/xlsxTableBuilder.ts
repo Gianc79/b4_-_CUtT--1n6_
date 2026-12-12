@@ -1,5 +1,5 @@
-import { MasterRow } from '../types';
-import { inputNumber } from './math';
+import { MasterRow, OperationalCut, OperationalRow } from '../types';
+import { fmt, inputNumber, resultKey, round2 } from './math';
 
 const STEEL_SPECIFIC_WEIGHT_KG_M3 = 7850;
 
@@ -377,6 +377,305 @@ export function buildMasterTableXlsx(
 <table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowShown="0">
   <autoFilter ref="${tableRef}"/>
   <tableColumns count="4">
+    ${tableColumnsXml}
+  </tableColumns>
+  <tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>
+</table>`;
+
+  return buildZip(
+    [
+      { name: '[Content_Types].xml', data: encodeUtf8(contentTypesXml) },
+      { name: '_rels/.rels', data: encodeUtf8(rootRelsXml) },
+      { name: 'xl/workbook.xml', data: encodeUtf8(workbookXml) },
+      { name: 'xl/_rels/workbook.xml.rels', data: encodeUtf8(workbookRelsXml) },
+      { name: 'xl/styles.xml', data: encodeUtf8(stylesXml) },
+      { name: 'xl/worksheets/sheet1.xml', data: encodeUtf8(sheetXml) },
+      { name: 'xl/worksheets/_rels/sheet1.xml.rels', data: encodeUtf8(sheetRelsXml) },
+      { name: 'xl/tables/table1.xml', data: encodeUtf8(tableXml) },
+    ],
+    exportDate
+  );
+}
+
+/**
+ * Converte un indice di colonna base 0 in riferimento lettera Excel (0 -> A, 25 -> Z, 26 -> AA).
+ */
+function colIndexToLetter(colIdx0: number): string {
+  let n = colIdx0 + 1;
+  let letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = Math.floor((n - 1) / 26);
+  }
+  return letters;
+}
+
+/**
+ * Costruisce un file .xlsx conforme OOXML contenente la Tabella Excel formattata del Piano di Taglio:
+ * - Nome Tabella: "PianoTaglio_ggmmaa"
+ * - Intestazioni alte 30 su 2 righe, centrate H/V, wrapText, sfondo blu, font Calibri 12 bold bianco
+ * - Corpo su 1 riga alta 15, centrato H/V, righe alternate, font Calibri 11
+ * - Larghezza colonne 12
+ * - Formati numerici: interi per ID, Ø, N. barre e colonne tagli; decimali (#,##0.00) per Barra, Recupero, Scarto e Peso
+ * - Colonna Peso [kg] aggiunta all'estrema destra come campo calcolato tramite formula Excel
+ */
+export function buildCuttingPlanTableXlsx(
+  operations: OperationalRow[],
+  cuts: OperationalCut[],
+  projectName?: string,
+  exportDate = new Date()
+): Uint8Array<ArrayBuffer> {
+  const rawSheetTitle = projectName?.trim()
+    ? `Piano ${projectName.trim()}`
+    : 'Piano di taglio';
+  const sheetName =
+    rawSheetTitle.replace(/[\\/*?:[\]]/g, ' ').trim().slice(0, 31) || 'Piano di taglio';
+  const tableName = `PianoTaglio_${formatTableDateStamp(exportDate)}`;
+
+  // Costruisce le intestazioni (garantendo nomi colonna univoci per lo standard OOXML Table)
+  const usedHeaderNames = new Set<string>();
+  const ensureUniqueHeader = (label: string): string => {
+    let candidate = label;
+    let suffix = 2;
+    while (usedHeaderNames.has(candidate.toLowerCase())) {
+      candidate = `${label} (${suffix++})`;
+    }
+    usedHeaderNames.add(candidate.toLowerCase());
+    return candidate;
+  };
+
+  const headers: string[] = [
+    ensureUniqueHeader('ID\n[n]'),
+    ensureUniqueHeader('Ø\n[mm]'),
+    ensureUniqueHeader('N. barre\n[nr]'),
+    ensureUniqueHeader('Barra\n[m]'),
+    ensureUniqueHeader('Recupero\n[m]'),
+    ensureUniqueHeader('Scarto\n[m]'),
+    ...cuts.map(d => ensureUniqueHeader(`${fmt(d.length / 100)} m\nØ ${d.diameter}`)),
+    ensureUniqueHeader('Peso\n[kg]'),
+  ];
+
+  const totalCols = headers.length;
+  const lastColLetter = colIndexToLetter(totalCols - 1);
+  const lastRow = operations.length + 1;
+  const tableRef = `A1:${lastColLetter}${lastRow}`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+  <Override PartName="/xl/tables/table1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>
+</Types>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="${escapeXmlText(sheetName)}" sheetId="1" r:id="rId1"/>
+  </sheets>
+  <calcPr calcId="191029" fullCalcOnLoad="1"/>
+</workbook>`;
+
+  const workbookRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  /*
+   * Mappa stili cellXfs:
+   * 0: Default (Calibri 11)
+   * 1: Intestazione Tabella (Calibri 12 bold bianco #FFFFFF su sfondo blu #1E3A8A, centrato H/V, wrapText)
+   * 2: Corpo riga bianca - Intero semplice (numFmtId=1 -> "0", Calibri 11, centrato H/V)
+   * 3: Corpo riga bianca - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V)
+   * 4: Corpo riga bianca - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V)
+   * 5: Corpo riga azzurra - Intero semplice (numFmtId=1 -> "0", Calibri 11, centrato H/V)
+   * 6: Corpo riga azzurra - Intero con separatore migliaia (numFmtId=3 -> "#,##0", Calibri 11, centrato H/V)
+   * 7: Corpo riga azzurra - Decimale 2 cifre con separatore (numFmtId=4 -> "#,##0.00", Calibri 11, centrato H/V)
+   */
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font>
+      <sz val="11"/>
+      <color rgb="FF0F172A"/>
+      <name val="Calibri"/>
+      <family val="2"/>
+    </font>
+    <font>
+      <b/>
+      <sz val="12"/>
+      <color rgb="FFFFFFFF"/>
+      <name val="Calibri"/>
+      <family val="2"/>
+    </font>
+  </fonts>
+  <fills count="5">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill>
+      <patternFill patternType="solid">
+        <fgColor rgb="FF1E3A8A"/>
+        <bgColor indexed="64"/>
+      </patternFill>
+    </fill>
+    <fill>
+      <patternFill patternType="solid">
+        <fgColor rgb="FFFFFFFF"/>
+        <bgColor indexed="64"/>
+      </patternFill>
+    </fill>
+    <fill>
+      <patternFill patternType="solid">
+        <fgColor rgb="FFDCEEFF"/>
+        <bgColor indexed="64"/>
+      </patternFill>
+    </fill>
+  </fills>
+  <borders count="3">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FF1E40AF"/></left>
+      <right style="thin"><color rgb="FF1E40AF"/></right>
+      <top style="thin"><color rgb="FF1E40AF"/></top>
+      <bottom style="thin"><color rgb="FF1E40AF"/></bottom>
+      <diagonal/>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FFBFDBFE"/></left>
+      <right style="thin"><color rgb="FFBFDBFE"/></right>
+      <top style="thin"><color rgb="FFBFDBFE"/></top>
+      <bottom style="thin"><color rgb="FFBFDBFE"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="8">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center" wrapText="1"/>
+    </xf>
+    <xf numFmtId="1" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="3" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="4" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="1" fontId="0" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="3" fontId="0" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="4" fontId="0" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+  </cellXfs>
+  <cellStyles count="1">
+    <cellStyle name="Normal" xfId="0" builtinId="0"/>
+  </cellStyles>
+</styleSheet>`;
+
+  const headerCells = headers
+    .map((text, idx) => {
+      const ref = `${colIndexToLetter(idx)}1`;
+      return `<c r="${ref}" t="inlineStr" s="1"><is><t xml:space="preserve">${escapeXmlText(text)}</t></is></c>`;
+    })
+    .join('');
+
+  const rowsXmlParts: string[] = [
+    `<row r="1" ht="30" customHeight="1">${headerCells}</row>`,
+  ];
+
+  for (let i = 0; i < operations.length; i++) {
+    const op = operations[i];
+    const excelRow = i + 2;
+    const isAltRow = i % 2 === 1;
+    const intPlainStyle = isAltRow ? 5 : 2;
+    const intSepStyle = isAltRow ? 6 : 3;
+    const decStyle = isAltRow ? 7 : 4;
+
+    const barM = round2(op.barUnits / 100);
+    const recM = round2(op.recoveryUnits / 100);
+    const scrapM = round2(op.scrapUnits / 100);
+
+    // Formula Peso [kg] basata su Ø (col B), N. barre (col C), Barra (col D) e Recupero (col E)
+    // (Barra - Recupero) evita il doppio conteggio degli spezzoni recuperati nelle righe successive
+    const weightFormula = `PI()*(B${excelRow}/2000)^2*${STEEL_SPECIFIC_WEIGHT_KG_M3}*C${excelRow}*(D${excelRow}-E${excelRow})`;
+    const cachedWeight =
+      Math.PI *
+      Math.pow(op.diameter / 2000, 2) *
+      STEEL_SPECIFIC_WEIGHT_KG_M3 *
+      op.barCount *
+      (barM - recM);
+
+    const cutCellsXml = cuts
+      .map((d, cIdx) => {
+        const colLetter = colIndexToLetter(6 + cIdx);
+        const val = op.cutKey === resultKey(d.diameter, d.length) ? Math.round(op.cutCount) : 0;
+        return `<c r="${colLetter}${excelRow}" s="${intSepStyle}"><v>${val}</v></c>`;
+      })
+      .join('');
+
+    rowsXmlParts.push(
+      `<row r="${excelRow}" ht="15" customHeight="1">` +
+        `<c r="A${excelRow}" s="${intPlainStyle}"><v>${Math.round(op.barId)}</v></c>` +
+        `<c r="B${excelRow}" s="${intPlainStyle}"><v>${Math.round(op.diameter)}</v></c>` +
+        `<c r="C${excelRow}" s="${intSepStyle}"><v>${Math.round(op.barCount)}</v></c>` +
+        `<c r="D${excelRow}" s="${decStyle}"><v>${barM}</v></c>` +
+        `<c r="E${excelRow}" s="${decStyle}"><v>${recM}</v></c>` +
+        `<c r="F${excelRow}" s="${decStyle}"><v>${scrapM}</v></c>` +
+        cutCellsXml +
+        `<c r="${lastColLetter}${excelRow}" s="${decStyle}"><f>${weightFormula}</f><v>${cachedWeight}</v></c>` +
+      `</row>`
+    );
+  }
+
+  // In OOXML width = 12 + 0.7109375 così Excel visualizza larghezza colonna esattamente pari a 12
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <dimension ref="${tableRef}"/>
+  <sheetViews>
+    <sheetView tabSelected="1" workbookViewId="0"/>
+  </sheetViews>
+  <sheetFormatPr defaultRowHeight="15"/>
+  <cols>
+    <col min="1" max="${totalCols}" width="12.7109375" customWidth="1"/>
+  </cols>
+  <sheetData>
+    ${rowsXmlParts.join('\n    ')}
+  </sheetData>
+  <tableParts count="1">
+    <tablePart r:id="rId1"/>
+  </tableParts>
+</worksheet>`;
+
+  const sheetRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table1.xml"/>
+</Relationships>`;
+
+  const tableColumnsXml = headers
+    .map((header, idx) => `<tableColumn id="${idx + 1}" name="${escapeXmlText(header)}"/>`)
+    .join('\n    ');
+
+  const tableXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="1" name="${tableName}" displayName="${tableName}" ref="${tableRef}" totalsRowShown="0">
+  <autoFilter ref="${tableRef}"/>
+  <tableColumns count="${totalCols}">
     ${tableColumnsXml}
   </tableColumns>
   <tableStyleInfo name="TableStyleMedium2" showFirstColumn="0" showLastColumn="0" showRowStripes="1" showColumnStripes="0"/>

@@ -7,14 +7,11 @@ import {
   snapFloatingNoiseToInteger,
   validDiameter,
   validMasterRows,
-  resultKey,
-  fmt,
-  unitWeight,
 } from './math';
 import { buildOperationalPlan } from './optimizer';
 import { download, saveWithPicker } from './storage';
 import { buildExportFileName } from './constants';
-import { buildMasterTableXlsx } from './xlsxTableBuilder';
+import { buildCuttingPlanTableXlsx, buildMasterTableXlsx } from './xlsxTableBuilder';
 
 export function parseExcelNumber(value: unknown, field = 'number'): number | null {
   const normalizeIntegerNoise = (num: number | null) =>
@@ -454,80 +451,11 @@ export async function exportPlanXls(
   }
   try {
     const { cuts, rows: operations } = buildOperationalPlan(result);
-    const headers = [
-      'ID\n[n]',
-      'Ø\n[mm]',
-      'N. barre\n[n]',
-      'Barra\n[m]',
-      'Recupero\n[m]',
-      'Scarto\n[m]',
-      ...cuts.map(d => `Taglio Ø ${d.diameter}\n${fmt(d.length / 100)} m`),
-      'Peso\n[kg]',
-    ];
-    const rows: (string | number)[][] = [headers];
-
-    for (const p of operations) {
-      const allocatedWeight = (p.barUnits / 100) * unitWeight(p.diameter) * p.barCount;
-      rows.push(
-        [
-          Number(p.barId),
-          p.diameter,
-          p.barCount,
-          round2(p.barUnits / 100),
-          round2(p.recoveryUnits / 100),
-          round2(p.scrapUnits / 100),
-          ...cuts.map(d => (p.cutKey === resultKey(d.diameter, d.length) ? p.cutCount : 0)),
-          round2(allocatedWeight),
-        ].map(value => (typeof value === 'number' ? round2(value) : value))
-      );
-    }
-
-    if (rows.length === 1) {
+    if (!operations.length) {
       throw new Error('Il Piano di taglio non contiene operazioni da esportare.');
     }
 
-    const worksheet = XLSX.utils.aoa_to_sheet(rows);
-    worksheet['!cols'] = headers.map(() => ({ wch: 13 }));
-    worksheet['!rows'] = [
-      { hpt: 32 },
-      ...operations.map(() => ({ hpt: 20 })),
-    ];
-
-    for (let c = 0; c < headers.length; c++) {
-      const headerCell = worksheet[XLSX.utils.encode_cell({ r: 0, c })];
-      if (headerCell) {
-        (headerCell as any).s = {
-          alignment: { wrapText: true, vertical: 'center', horizontal: 'center' },
-          font: { bold: true },
-        };
-      }
-    }
-
-    const dataRowCount = operations.length;
-    for (let r = 1; r <= dataRowCount; r++) {
-      for (const c of [0, 1, 2]) {
-        const cell = worksheet[XLSX.utils.encode_cell({ r, c })];
-        if (cell) cell.z = '0';
-      }
-      for (const c of [3, 4, 5]) {
-        const cell = worksheet[XLSX.utils.encode_cell({ r, c })];
-        if (cell) cell.z = '0.00';
-      }
-      for (let i = 0; i < cuts.length; i++) {
-        const cell = worksheet[XLSX.utils.encode_cell({ r, c: 6 + i })];
-        if (cell) cell.z = '0';
-      }
-      const pesoCell = worksheet[XLSX.utils.encode_cell({ r, c: 6 + cuts.length })];
-      if (pesoCell) pesoCell.z = '0.00';
-    }
-
-    const workbook = XLSX.utils.book_new();
-    const sheetTitle = projectName?.trim()
-      ? `Piano ${projectName.trim()}`.slice(0, 31)
-      : 'Piano di taglio';
-    XLSX.utils.book_append_sheet(workbook, worksheet, sheetTitle);
-    const rawArray = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
-    const content = new Uint8Array(rawArray);
+    const content = buildCuttingPlanTableXlsx(operations, cuts, projectName);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName('piano-taglio', 'xlsx', projectName);
 

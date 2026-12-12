@@ -570,7 +570,9 @@ export async function downloadDiagramsPdf(
 }
 
 /**
- * Apre la finestra di stampa A4 ad alta definizione (senza generare un jsPDF superfluo).
+ * Apre l'anteprima di stampa nativa A4 ad alta definizione usando un contenitore
+ * dedicato nel documento principale (@media print) così da funzionare in modo
+ * affidabile su browser desktop, smartphone, PWA e WebView.
  */
 export async function exportDiagramsAsPdf(
   operations: DiagramOperationItem[],
@@ -584,122 +586,100 @@ export async function exportDiagramsAsPdf(
   }
 
   const pageImages = renderA4PagesToDataUrls(operations, result, projectName);
-
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.setAttribute('title', 'Stampa Piano Operativo di Taglio');
-  document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentWindow?.document;
-  if (!iframeDoc) {
-    window.print();
+  if (pageImages.length === 0) {
+    onToast('Impossibile preparare le pagine di stampa');
     return;
   }
 
+  const PRINT_ROOT_ID = 'print-diagrams-root';
+  const existing = document.getElementById(PRINT_ROOT_ID);
+  if (existing) existing.remove();
+
+  const printRoot = document.createElement('div');
+  printRoot.id = PRINT_ROOT_ID;
+  printRoot.className = 'print-diagrams-root';
+  printRoot.setAttribute('aria-hidden', 'true');
+
+  const imgElements: HTMLImageElement[] = [];
+  pageImages.forEach((src, i) => {
+    const pageDiv = document.createElement('div');
+    pageDiv.className = 'print-diagram-page';
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = `Pagina ${i + 1}`;
+    pageDiv.appendChild(img);
+    printRoot.appendChild(pageDiv);
+    imgElements.push(img);
+  });
+
+  document.body.appendChild(printRoot);
+
+  // Attende la decodifica delle immagini prima di aprire l'anteprima di stampa
+  await Promise.race([
+    Promise.all(
+      imgElements.map(img => {
+        if (typeof img.decode === 'function') {
+          return img.decode().catch(() => {});
+        }
+        if (img.complete) return Promise.resolve();
+        return new Promise<void>(resolve => {
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+        });
+      })
+    ),
+    new Promise<void>(resolve => setTimeout(resolve, 700)),
+  ]);
+
+  const prevTitle = document.title;
   const docTitle = projectName?.trim()
     ? `Piano di Taglio — ${projectName.trim()} (${APP_VERSION_LABEL})`
     : `Piano Operativo di Taglio — ${APP_VERSION_LABEL}`;
 
-  iframeDoc.open();
-  iframeDoc.write(`<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <title>${docTitle.replace(/[<>]/g, '')}</title>
-  <style>
-    @page { size: A4 portrait; margin: 0; }
-    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    html, body { margin: 0; padding: 0; background: #ffffff; }
-    .print-page { width: 100%; height: 100vh; page-break-after: always; break-after: page; display: flex; align-items: center; justify-content: center; }
-    .print-page:last-child { page-break-after: avoid; break-after: avoid; }
-    img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  </style>
-</head>
-<body>
-  ${pageImages.map((src, i) => `<div class="print-page"><img src="${src}" alt="Pagina ${i + 1}" /></div>`).join('')}
-  <script>
-    window.addEventListener('afterprint', function() {
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'print-completed' }, '*');
-        }
-      } catch (e) {}
-    });
-  </script>
-</body>
-</html>`);
-  iframeDoc.close();
+  document.title = docTitle;
+  document.body.classList.add('is-printing-diagrams');
 
-  const images = iframeDoc.getElementsByTagName('img');
-  let loaded = 0;
-  const triggerPrint = () => {
-    let isCleanedUp = false;
-    const cleanup = () => {
-      if (isCleanedUp) return;
-      isCleanedUp = true;
-      try {
-        window.removeEventListener('message', onMessage);
-        window.removeEventListener('focus', onParentFocus);
-        window.removeEventListener('afterprint', cleanup);
-      } catch (_) {}
-      if (iframe.parentNode) {
-        iframe.parentNode.removeChild(iframe);
-      }
-      try {
-        window.focus();
-      } catch (_) {}
-    };
+  let isCleanedUp = false;
+  const mediaQuery =
+    typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
 
-    const onMessage = (ev: MessageEvent) => {
-      if (ev.data?.type === 'print-completed') cleanup();
-    };
-    const onParentFocus = () => {
-      setTimeout(cleanup, 250);
-    };
-
-    window.addEventListener('message', onMessage);
-    window.addEventListener('afterprint', cleanup, { once: true });
-    window.addEventListener('focus', onParentFocus, { once: true });
-
-    if (iframe.contentWindow) {
+  const cleanup = () => {
+    if (isCleanedUp) return;
+    isCleanedUp = true;
+    window.removeEventListener('afterprint', cleanup);
+    if (mediaQuery) {
       try {
-        iframe.contentWindow.onafterprint = cleanup;
-        iframe.contentWindow.addEventListener('afterprint', cleanup);
+        mediaQuery.removeEventListener('change', onMediaChange);
       } catch (_) {}
     }
-
-    try {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-    } catch (_) {
-      window.print();
-    } finally {
-      setTimeout(cleanup, 45000);
+    document.body.classList.remove('is-printing-diagrams');
+    document.title = prevTitle;
+    if (printRoot.parentNode) {
+      printRoot.parentNode.removeChild(printRoot);
     }
   };
 
-  if (images.length === 0) {
-    triggerPrint();
-  } else {
-    for (let i = 0; i < images.length; i++) {
-      if (images[i].complete) {
-        loaded++;
-        if (loaded === images.length) triggerPrint();
-      } else {
-        images[i].onload = () => {
-          loaded++;
-          if (loaded === images.length) triggerPrint();
-        };
-        images[i].onerror = () => {
-          loaded++;
-          if (loaded === images.length) triggerPrint();
-        };
-      }
-    }
+  const onMediaChange = (e: MediaQueryListEvent) => {
+    if (!e.matches) cleanup();
+  };
+
+  window.addEventListener('afterprint', cleanup, { once: true });
+  if (mediaQuery) {
+    try {
+      mediaQuery.addEventListener('change', onMediaChange);
+    } catch (_) {}
   }
+
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+
+  try {
+    window.focus();
+    window.print();
+  } catch (_) {
+    onToast('Impossibile aprire la finestra di stampa su questo dispositivo');
+    cleanup();
+    return;
+  }
+
+  setTimeout(cleanup, 60000);
 }

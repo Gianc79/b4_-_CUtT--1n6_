@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { OperationalRow, OptimizationResult } from '../types';
 import { fmt, intFmt, resultKey, unitWeight } from '../utils/math';
 import { buildOperationalPlan } from '../utils/optimizer';
@@ -71,6 +71,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [displayMode, setDisplayMode] = useState<'table' | 'visual'>('table');
   const [resultDiaFilter, setResultDiaFilter] = useState<number | 'all'>('all');
   const [idSearch, setIdSearch] = useState('');
+  const idSearchInputRef = useRef<HTMLInputElement>(null);
   const [selectedStockKeys, setSelectedStockKeys] = useState<Set<string>>(new Set());
   const [confirmStockModalOpen, setConfirmStockModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
@@ -95,14 +96,49 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     return Array.from(set).sort((a, b) => a - b);
   }, [has, result, operationalPlan.rows]);
 
+  const maxBarId = useMemo(() => {
+    if (operationalPlan.rows.length === 0) return 0;
+    return operationalPlan.rows.reduce((max, r) => (r.barId > max ? r.barId : max), 0);
+  }, [operationalPlan.rows]);
+
+  useEffect(() => {
+    if (!idSearch) return;
+    const parsed = Number(idSearch);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > maxBarId) {
+      setIdSearch('');
+    }
+  }, [maxBarId, idSearch]);
+
+  const handleIdSearchChange = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed === '') {
+      setIdSearch('');
+      return;
+    }
+    if (!/^\d+$/.test(trimmed)) {
+      onToast?.(
+        maxBarId > 0
+          ? `Inserisci solo numeri interi da 1 a ${maxBarId}`
+          : 'Inserisci solo numeri interi'
+      );
+      return;
+    }
+    const num = parseInt(trimmed, 10);
+    if (!Number.isInteger(num) || num < 1 || (maxBarId > 0 && num > maxBarId)) {
+      onToast?.(`Inserisci un ID intero compreso tra 1 e ${maxBarId}`);
+      return;
+    }
+    setIdSearch(String(num));
+  };
+
   // Filtro attivo sui risultati (diametro + ID barra)
   const filteredOperationsWithIndex = useMemo(() => {
-    const query = idSearch.trim().toLowerCase().replace(/^id\s*/, '');
+    const queryNum = idSearch.trim() ? Number(idSearch.trim()) : null;
     return operationalPlan.rows
       .map((op, idx) => ({ op, idx, key: getOperationKey(op, idx) }))
       .filter(({ op }) => {
         if (resultDiaFilter !== 'all' && op.diameter !== resultDiaFilter) return false;
-        if (query && !String(op.barId).includes(query)) return false;
+        if (queryNum !== null && op.barId !== queryNum) return false;
         return true;
       });
   }, [operationalPlan.rows, resultDiaFilter, idSearch]);
@@ -257,8 +293,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     completedSet.has(getOperationKey(op, idx))
   ).length;
 
-  const efficiencyPct = result ? Math.max(0, Math.min(100, 100 - result.scrapPct)) : 0;
-
   return (
     <section className="page active" id="page-results">
       {/* Intestazione Ottimizza */}
@@ -270,7 +304,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <>
                 Piano Operativo di Taglio generato dall&apos;ottimizzazione della Giacenza.
                 <br />
-                Puoi esportare in PDF, stampare su A4, salvare l&apos;immagine PNG o la tabella Excel.
+                Puoi stamparlo o esportarlo in formato XLS, PDF o PNG.
               </>
             }
             label="Informazioni su Ottimizza"
@@ -414,13 +448,16 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <div className="kpi-card">
               <div className="kpi-label">Pezzi evasi</div>
               <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
-              <div className="kpi-meta">
-                {result.allFulfilled
-                  ? '100% evaso'
-                  : `${fmt(
-                      (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100,
-                      1
-                    )}% evasione`}
+              <div className="kpi-meta kpi-meta-with-badge">
+                <span className="kpi-pct-badge is-good">
+                  {result.allFulfilled
+                    ? '100%'
+                    : `${fmt(
+                        (result.fulfilledPieces / Math.max(1, result.requestedPieces)) * 100,
+                        1
+                      )}%`}
+                </span>
+                <span>{result.allFulfilled ? 'evaso' : 'evasione'}</span>
               </div>
             </div>
 
@@ -429,7 +466,10 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <div className="kpi-value kpi-value-warn">
                 {fmt(result.scrapMeters)} <span className="kpi-unit">m</span>
               </div>
-              <div className="kpi-meta">{fmt(result.scrapPct, 1)}% barre utilizzate</div>
+              <div className="kpi-meta kpi-meta-with-badge">
+                <span className="kpi-pct-badge is-danger">{fmt(result.scrapPct, 1)}%</span>
+                <span>barre usate</span>
+              </div>
             </div>
 
             <div className="kpi-card">
@@ -441,41 +481,22 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             </div>
           </div>
 
-          {/* Barra visiva Resa Materiale vs Sfrido */}
-          {result.usedMeters > 0 && (
-            <div className="efficiency-strip">
-              <div className="efficiency-labels">
-                <span>
-                  Resa materiale <strong>{fmt(efficiencyPct, 1)}%</strong> ({fmt(result.netMeters)} m utili)
-                </span>
-                <span>
-                  Sfrido <strong>{fmt(result.scrapPct, 1)}%</strong> ({fmt(result.scrapMeters)} m)
-                </span>
-              </div>
-              <div className="efficiency-bar" aria-hidden="true">
-                <div
-                  className="efficiency-bar-used"
-                  style={{ width: `${efficiencyPct}%` }}
-                />
-              </div>
-            </div>
-          )}
-
           {/* Piano Operativo di Taglio */}
           <div className="panel cutting-plan-panel">
+            {/* Fascia 1: Titolo azzurro sfumato + Azione Esporta / Stampa */}
             <div className="panel-head plan-panel-head">
               <div className="plan-head-top">
                 <div className="section-title-with-info">
                   <h3>Piano Operativo di Taglio</h3>
                   <InfoTooltip
-                    content="Sequenza cronologica dei tagli, con barre originarie, barre da recupero e sfridi. Nei Diagrammi Visivi puoi spuntare le barre già tagliate in officina."
+                    content="Sequenza cronologica con l'indicazione delle barre da usare, dei tagli da eseguire e da recuperare. Nei Diagrammi Visivi puoi spuntare le barre, man mano che vengono tagliate."
                     label="Informazioni sul Piano Operativo di Taglio"
                   />
                 </div>
 
                 <button
                   type="button"
-                  className="btn outline small"
+                  className="panel-action-btn plan-export-btn"
                   onClick={() => setExportModalOpen(true)}
                   title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
                   aria-label="Esporta o Stampa il Piano di Taglio"
@@ -484,69 +505,103 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <span>Esporta / Stampa</span>
                 </button>
               </div>
+            </div>
 
-              <div className="plan-controls-bar">
-                {/* Switch Tabella Dati / Diagrammi Visivi */}
-                <div className="segmented-control" role="group" aria-label="Visualizzazione piano">
-                  <button
-                    type="button"
-                    className={`segmented-btn ${displayMode === 'table' ? 'active' : ''}`}
-                    onClick={() => setDisplayMode('table')}
+            {/* Fascia 2 dedicata: Switch Visualizzazione + Filtri Operativi */}
+            <div className="plan-toolbar-bar">
+              <div className="segmented-control" role="group" aria-label="Visualizzazione piano">
+                <button
+                  type="button"
+                  className={`segmented-btn ${displayMode === 'table' ? 'active' : ''}`}
+                  onClick={() => setDisplayMode('table')}
+                >
+                  <OfficeTableViewIcon size={15} />
+                  <span>Tabella Dati</span>
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${displayMode === 'visual' ? 'active' : ''}`}
+                  onClick={() => setDisplayMode('visual')}
+                >
+                  <OfficeDiagramViewIcon size={15} />
+                  <span>Diagrammi Visivi</span>
+                </button>
+              </div>
+
+              {operationalPlan.rows.length > 0 && (
+                <div className="plan-filter-tools">
+                  {resultDiameters.length > 1 && (
+                    <select
+                      className="compact-select plan-dia-select"
+                      aria-label="Filtra risultati per diametro"
+                      value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
+                      onChange={e =>
+                        setResultDiaFilter(
+                          e.target.value === 'all' ? 'all' : Number(e.target.value)
+                        )
+                      }
+                    >
+                      <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
+                      {resultDiameters.map(dia => (
+                        <option key={dia} value={String(dia)}>
+                          Solo Ø {dia} mm
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <form
+                    className="id-search-form"
+                    onSubmit={e => {
+                      e.preventDefault();
+                      idSearchInputRef.current?.blur();
+                    }}
                   >
-                    <OfficeTableViewIcon size={15} />
-                    <span>Tabella Dati</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`segmented-btn ${displayMode === 'visual' ? 'active' : ''}`}
-                    onClick={() => setDisplayMode('visual')}
-                  >
-                    <OfficeDiagramViewIcon size={15} />
-                    <span>Diagrammi Visivi</span>
-                  </button>
-                </div>
-
-                {/* Filtri operativi (Diametro + Cerca ID) */}
-                {operationalPlan.rows.length > 0 && (
-                  <div className="plan-filter-tools">
-                    {resultDiameters.length > 1 && (
-                      <select
-                        className="compact-select"
-                        aria-label="Filtra risultati per diametro"
-                        value={resultDiaFilter === 'all' ? 'all' : String(resultDiaFilter)}
-                        onChange={e =>
-                          setResultDiaFilter(
-                            e.target.value === 'all' ? 'all' : Number(e.target.value)
-                          )
-                        }
-                      >
-                        <option value="all">Tutti Ø ({operationalPlan.rows.length})</option>
-                        {resultDiameters.map(dia => (
-                          <option key={dia} value={String(dia)}>
-                            Solo Ø {dia} mm
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
                     <div className="id-search-wrap">
                       <SearchIcon size={14} className="id-search-icon" />
                       <input
+                        ref={idSearchInputRef}
                         type="text"
                         inputMode="numeric"
+                        pattern="[0-9]*"
+                        enterKeyHint="done"
+                        autoComplete="off"
                         className="id-search-input"
                         value={idSearch}
-                        onChange={e => setIdSearch(e.target.value)}
-                        placeholder="Cerca ID..."
-                        aria-label="Cerca per ID barra"
+                        onChange={e => handleIdSearchChange(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        placeholder={maxBarId > 0 ? `Cerca ID (1–${maxBarId})` : 'Cerca ID...'}
+                        aria-label={
+                          maxBarId > 0
+                            ? `Cerca per ID barra da 1 a ${maxBarId}`
+                            : 'Cerca per ID barra'
+                        }
                       />
+                      {idSearch.length > 0 && (
+                        <button
+                          type="button"
+                          className="id-search-clear-btn"
+                          onClick={() => setIdSearch('')}
+                          title="Rimuovi filtro ID"
+                          aria-label="Rimuovi filtro ID"
+                        >
+                          ×
+                        </button>
+                      )}
                     </div>
-                  </div>
-                )}
-              </div>
+                  </form>
+                </div>
+              )}
+            </div>
 
-              {/* Barra avanzamento Checklist Cantiere (visibile nei Diagrammi Visivi) */}
-              {displayMode === 'visual' && totalOpsCount > 0 && onToggleOperationComplete && (
+            {/* Barra avanzamento Checklist Cantiere (visibile nei Diagrammi Visivi) */}
+            {displayMode === 'visual' && totalOpsCount > 0 && onToggleOperationComplete && (
+              <div className="plan-checklist-bar">
                 <div className="checklist-progress-bar">
                   <div className="checklist-progress-text">
                     <span>
@@ -574,8 +629,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                     />
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="panel-body">
               {displayMode === 'visual' ? (
@@ -638,8 +693,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         </th>
                         {filteredCuts.map((d, idx) => (
                           <th key={idx} className="th-cut-col">
-                            <span className="th-line1">Ø {d.diameter}</span>
-                            <span className="th-line2">{fmt(d.length / 100)} m</span>
+                            <span className="th-line1">{fmt(d.length / 100)} m</span>
+                            <span className="th-line2">Ø {d.diameter}</span>
                           </th>
                         ))}
                         <th>
@@ -875,7 +930,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       <button
                         key={cm}
                         type="button"
-                        className="btn ghost xs"
+                        className="btn ghost xs scrap-threshold-btn"
                         onClick={() => handleSelectScrapsAbove(cm)}
                       >
                         ≥ {cm} cm

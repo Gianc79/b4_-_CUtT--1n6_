@@ -78,7 +78,7 @@ export const ExportPlanModal: React.FC<ExportPlanModalProps> = ({
             className="export-option-card"
             onClick={() => {
               onClose();
-              setTimeout(() => onPrintPdf(), 80);
+              onPrintPdf();
             }}
           >
             <div className="export-option-icon print-accent" aria-hidden="true">
