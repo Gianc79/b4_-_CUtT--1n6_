@@ -944,20 +944,10 @@ textarea:focus-visible {
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
-.kpi-bg-graphic {
-  position: absolute;
-  right: 4px;
-  bottom: 2px;
-  width: 78px;
-  height: 52px;
-  color: var(--section-accent);
-  opacity: 0.11;
-  pointer-events: none;
-  z-index: 0;
-}
-
-[data-theme="dark"] .kpi-bg-graphic {
-  opacity: 0.14;
+@media (max-width: 480px) {
+  .kpi-grid-2 .kpi-card {
+    padding: 13px 12px 11px;
+  }
 }
 
 .kpi-grid-2 .kpi-card-head,
@@ -977,15 +967,16 @@ textarea:focus-visible {
 
 @supports not (grid-template-rows: subgrid) {
   .kpi-grid-2 .kpi-card-head {
-    min-height: 34px;
+    min-height: 36px;
   }
 }
 
 .kpi-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 34px;
 }
 
 .kpi-icon-wrap {
@@ -1057,10 +1048,32 @@ textarea:focus-visible {
 }
 
 .kpi-grid-2 .kpi-value {
-  font-size: clamp(20px, 4.8vw, 26px);
+  font-size: clamp(19px, 5vw, 26px);
   font-weight: 800;
   color: #0b2447;
   padding: 2px 0;
+  white-space: nowrap;
+  line-height: 1.15;
+}
+
+.kpi-grid-2.kpi-val-len-10 .kpi-value {
+  font-size: clamp(17.5px, 4.7vw, 25px);
+}
+
+.kpi-grid-2.kpi-val-len-11 .kpi-value {
+  font-size: clamp(16px, 4.3vw, 24px);
+}
+
+.kpi-grid-2.kpi-val-len-12 .kpi-value {
+  font-size: clamp(14.5px, 3.9vw, 23px);
+}
+
+.kpi-grid-2.kpi-val-len-13 .kpi-value {
+  font-size: clamp(13.5px, 3.55vw, 22px);
+}
+
+.kpi-grid-2.kpi-val-len-14 .kpi-value {
+  font-size: clamp(11.5px, 3.05vw, 20px);
 }
 
 [data-section="demand"] .kpi-grid-2 .kpi-value {
@@ -1082,7 +1095,7 @@ textarea:focus-visible {
 }
 
 .kpi-grid-2 .kpi-unit {
-  font-size: 13px;
+  font-size: 0.56em;
   font-weight: 700;
   color: var(--section-accent);
 }

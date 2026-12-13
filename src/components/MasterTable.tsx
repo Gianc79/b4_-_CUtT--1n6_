@@ -4,11 +4,13 @@ import { MasterRow } from '../types';
 import {
   blankMaster,
   fmt,
+  formatSteelSpecificWeight,
   intFmt,
   inputNumber,
   unitWeight,
   validDiameter,
 } from '../utils/math';
+import { DEFAULT_STEEL_SPECIFIC_WEIGHT } from '../utils/constants';
 import { DiameterFilter } from './DiameterFilter';
 import { ConfirmModal } from './ConfirmModal';
 import {
@@ -938,87 +940,76 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         </div>
       </div>
 
-      {/* KPI essenziali: Sviluppo e Peso con sfondo sfumato ed elementi grafici sobri */}
-      <div className="kpi-grid kpi-grid-2">
-        <div className="kpi-card kpi-card--meters">
-          <svg
-            className="kpi-bg-graphic"
-            viewBox="0 0 96 64"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M8 52H88M16 52V38M28 52V44M40 52V34M52 52V44M64 52V38M76 52V44M88 52V32"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-            <path
-              d="M16 24H82M16 24L22 19M16 24L22 29M82 24L76 19M82 24L76 29"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity="0.65"
-            />
-          </svg>
-          <div className="kpi-card-head">
-            <span className="kpi-label">
-              {singleFilteredDiameter !== null
-                ? `Sviluppo Ø ${singleFilteredDiameter} mm`
-                : isFiltered
-                ? `Sviluppo (${sortedFilterList.length} Ø)`
-                : 'Sviluppo complessivo'}
-            </span>
-            <span className="kpi-icon-wrap" aria-hidden="true">
-              <OfficeRulerIcon size={20} />
-            </span>
-          </div>
-          <div className="kpi-value">
-            {fmt(statsMeters)} <span className="kpi-unit">m</span>
-          </div>
-          <div className="kpi-meta">
-            {intFmt(statsPieces)} {statsPieces === 1 ? 'pezzo' : 'pezzi'} · {validRowCount}{' '}
-            {validRowCount === 1 ? 'voce' : 'voci'}
-          </div>
-        </div>
+      {/* KPI essenziali: Sviluppo e Peso con valore su singola riga e font sincronizzato */}
+      {(() => {
+        const metersText = fmt(statsMeters);
+        const weightText = fmt(statsWeight);
+        const maxKpiCharLen = Math.max(`${metersText} m`.length, `${weightText} kg`.length);
+        const kpiSizeTierClass =
+          maxKpiCharLen >= 14
+            ? 'kpi-val-len-14'
+            : maxKpiCharLen === 13
+            ? 'kpi-val-len-13'
+            : maxKpiCharLen === 12
+            ? 'kpi-val-len-12'
+            : maxKpiCharLen === 11
+            ? 'kpi-val-len-11'
+            : maxKpiCharLen === 10
+            ? 'kpi-val-len-10'
+            : '';
+        const densityLabel = `${formatSteelSpecificWeight(
+          steelSpecificWeight ?? DEFAULT_STEEL_SPECIFIC_WEIGHT
+        )} kg/m³`;
 
-        <div className="kpi-card kpi-card--weight">
-          <svg
-            className="kpi-bg-graphic"
-            viewBox="0 0 96 64"
-            fill="none"
-            aria-hidden="true"
-          >
-            <circle cx="64" cy="36" r="22" stroke="currentColor" strokeWidth="2.4" />
-            <circle cx="64" cy="36" r="14" stroke="currentColor" strokeWidth="1.8" strokeDasharray="4 4" />
-            <circle cx="64" cy="36" r="5" fill="currentColor" opacity="0.55" />
-            <path
-              d="M34 52L46 40M42 18L86 18"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              opacity="0.55"
-            />
-          </svg>
-          <div className="kpi-card-head">
-            <span className="kpi-label">
-              {singleFilteredDiameter !== null
-                ? `Peso Ø ${singleFilteredDiameter} mm`
-                : isFiltered
-                ? `Peso (${sortedFilterList.length} Ø)`
-                : 'Peso totale acciaio'}
-            </span>
-            <span className="kpi-icon-wrap" aria-hidden="true">
-              <OfficeWeightIcon size={20} />
-            </span>
+        return (
+          <div className={`kpi-grid kpi-grid-2 ${kpiSizeTierClass}`.trim()}>
+            <div className="kpi-card kpi-card--meters">
+              <div className="kpi-card-head">
+                <span className="kpi-label">
+                  {singleFilteredDiameter !== null
+                    ? `Sviluppo Ø ${singleFilteredDiameter} mm`
+                    : isFiltered
+                    ? `Sviluppo (${sortedFilterList.length} Ø)`
+                    : 'Sviluppo complessivo'}
+                </span>
+                <span className="kpi-icon-wrap" aria-hidden="true">
+                  <OfficeRulerIcon size={20} />
+                </span>
+              </div>
+              <div className="kpi-value">
+                {metersText}
+                {'\u00A0'}
+                <span className="kpi-unit">m</span>
+              </div>
+              <div className="kpi-meta">
+                {intFmt(statsPieces)} {statsPieces === 1 ? 'pezzo' : 'pezzi'} · {validRowCount}{' '}
+                {validRowCount === 1 ? 'voce' : 'voci'}
+              </div>
+            </div>
+
+            <div className="kpi-card kpi-card--weight">
+              <div className="kpi-card-head">
+                <span className="kpi-label">
+                  {singleFilteredDiameter !== null
+                    ? `Peso Ø ${singleFilteredDiameter} mm`
+                    : isFiltered
+                    ? `Peso (${sortedFilterList.length} Ø)`
+                    : 'Peso totale'}
+                </span>
+                <span className="kpi-icon-wrap" aria-hidden="true">
+                  <OfficeWeightIcon size={20} />
+                </span>
+              </div>
+              <div className="kpi-value">
+                {weightText}
+                {'\u00A0'}
+                <span className="kpi-unit">kg</span>
+              </div>
+              <div className="kpi-meta">{densityLabel}</div>
+            </div>
           </div>
-          <div className="kpi-value">
-            {fmt(statsWeight)} <span className="kpi-unit">kg</span>
-          </div>
-          <div className="kpi-meta">Acciaio B450C</div>
-        </div>
-      </div>
+        );
+      })()}
 
       {/* Barra controllo copertura scorte (visibile in Richiesta quando ci sono record validi) */}
       {kind === 'demandDetail' && stockCoverage.length > 0 && (

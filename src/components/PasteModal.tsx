@@ -44,7 +44,7 @@ export const PasteModal: React.FC<PasteModalProps> = ({
   return (
     <div className="in-app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="paste-modal-title">
       <div className="in-app-modal paste-modal-card" onClick={e => e.stopPropagation()}>
-        <div className="in-app-modal-head">
+        <div className="in-app-modal-head sort-dialog-head">
           <div className="modal-title-with-icon">
             <ClipboardPasteIcon size={20} />
             <h3 id="paste-modal-title">Incolla da Excel — {label}</h3>
