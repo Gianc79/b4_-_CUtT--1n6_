@@ -1308,9 +1308,11 @@ textarea:focus-visible {
   background: rgba(217, 119, 6, 0.12);
 }
 
-.btn.primary.is-stale-cta {
-  position: relative;
-  box-shadow: 0 0 0 2px var(--warn-border), var(--shadow-sm);
+.optimization-actions .btn.is-stale-muted:disabled {
+  opacity: 0.38;
+  filter: saturate(0.35);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 .desktop-nav-opt-btn {

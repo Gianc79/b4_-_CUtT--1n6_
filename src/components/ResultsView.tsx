@@ -518,43 +518,60 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         </div>
 
         <div className="optimization-actions">
-          <button
-            className={`btn primary ${has && staleResultsMessage ? 'is-stale-cta' : ''}`.trim()}
-            type="button"
-            id="optimizeBtn"
-            onClick={onOptimize}
-            aria-label={
-              activeFilterDiameters.length === 1
-                ? `Esegui ottimizzazione per diametro ${activeFilterDiameters[0]} mm`
-                : activeFilterDiameters.length > 1
-                ? `Esegui ottimizzazione per ${activeFilterDiameters.length} diametri`
-                : 'Esegui ottimizzazione'
-            }
-          >
-            <OfficePlayOptimizeIcon size={15} />
-            <span>
-              {activeFilterDiameters.length === 1
-                ? `Ottimizza Ø ${activeFilterDiameters[0]} mm`
-                : activeFilterDiameters.length > 1
-                ? `Ottimizza ${activeFilterDiameters.length} Ø`
-                : 'Esegui ottimizzazione'}
-            </span>
-          </button>
+          {(() => {
+            const isStaleLocked = has && Boolean(staleResultsMessage);
+            return (
+              <>
+                <button
+                  className={`btn primary ${isStaleLocked ? 'is-stale-muted' : ''}`.trim()}
+                  type="button"
+                  id="optimizeBtn"
+                  onClick={onOptimize}
+                  disabled={isStaleLocked}
+                  title={
+                    isStaleLocked
+                      ? 'Usa "Ricalcola ora" nel riquadro Piano non aggiornato'
+                      : undefined
+                  }
+                  aria-label={
+                    activeFilterDiameters.length === 1
+                      ? `Esegui ottimizzazione per diametro ${activeFilterDiameters[0]} mm`
+                      : activeFilterDiameters.length > 1
+                      ? `Esegui ottimizzazione per ${activeFilterDiameters.length} diametri`
+                      : 'Esegui ottimizzazione'
+                  }
+                >
+                  <OfficePlayOptimizeIcon size={15} />
+                  <span>
+                    {activeFilterDiameters.length === 1
+                      ? `Ottimizza Ø ${activeFilterDiameters[0]} mm`
+                      : activeFilterDiameters.length > 1
+                      ? `Ottimizza ${activeFilterDiameters.length} Ø`
+                      : 'Esegui ottimizzazione'}
+                  </span>
+                </button>
 
-          <button
-            type="button"
-            className="btn ghost icon-only optimization-undo-btn"
-            onClick={onUndoOptimize}
-            disabled={!canUndoOptimize}
-            title={
-              canUndoOptimize
-                ? 'Annulla ultima ottimizzazione'
-                : 'Nessuna ottimizzazione da annullare'
-            }
-            aria-label="Annulla ultima ottimizzazione"
-          >
-            <OfficeUndoIcon size={26} />
-          </button>
+                <button
+                  type="button"
+                  className={`btn ghost icon-only optimization-undo-btn ${
+                    isStaleLocked ? 'is-stale-muted' : ''
+                  }`.trim()}
+                  onClick={onUndoOptimize}
+                  disabled={!canUndoOptimize || isStaleLocked}
+                  title={
+                    isStaleLocked
+                      ? 'Non disponibile con piano non aggiornato'
+                      : canUndoOptimize
+                      ? 'Annulla ultima ottimizzazione'
+                      : 'Nessuna ottimizzazione da annullare'
+                  }
+                  aria-label="Annulla ultima ottimizzazione"
+                >
+                  <OfficeUndoIcon size={26} />
+                </button>
+              </>
+            );
+          })()}
         </div>
       </div>
 
