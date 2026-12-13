@@ -1094,69 +1094,61 @@ textarea:focus-visible {
   align-self: end;
 }
 
-.kpi-card-with-ring {
+.kpi-card-with-bar {
+  min-width: 0;
+}
+
+.kpi-card-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
 }
 
-.kpi-card-left {
-  display: grid;
-  grid-template-rows: auto auto auto;
-  row-gap: 4px;
+.kpi-pct-value {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--accent-ink);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.kpi-bar-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-self: end;
   min-width: 0;
-  flex: 1 1 auto;
+}
+
+.kpi-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.kpi-progress-track.is-yield {
+  background: var(--danger-soft, #fee2e2);
+  box-shadow: inset 0 0 0 1px var(--danger-border, #fecaca);
+}
+
+.kpi-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bar-cut);
+  transition: width 0.25s ease;
 }
 
 .kpi-scrap-meta {
   color: var(--danger-ink);
   font-weight: 700;
   white-space: nowrap;
-}
-
-.kpi-ring-wrap {
-  position: relative;
-  width: 50px;
-  height: 50px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.kpi-ring-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.kpi-ring-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-sans);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-@media (max-width: 390px) {
-  .kpi-card-with-ring {
-    gap: 5px;
-  }
-  .kpi-ring-wrap {
-    width: 44px;
-    height: 44px;
-  }
-  .kpi-ring-text {
-    font-size: 9.2px;
-  }
 }
 
 .kpi-grid-2 .kpi-meta {

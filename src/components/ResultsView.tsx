@@ -57,76 +57,6 @@ export function getOperationKey(op: OperationalRow, idx: number): string {
   return `${op.barId}_${op.diameter}_${op.barUnits}_${op.cutLength}_${op.cutCount}_${op.isRecovery ? 'r' : 'o'}_${idx}`;
 }
 
-interface KpiDonutRingProps {
-  percent: number;
-  label: string;
-  progressColor: string;
-  trackColor: string;
-  textColor?: string;
-  ariaLabel: string;
-}
-
-const KpiDonutRing: React.FC<KpiDonutRingProps> = ({
-  percent,
-  label,
-  progressColor,
-  trackColor,
-  textColor,
-  ariaLabel,
-}) => {
-  const clamped = Math.max(0, Math.min(100, percent));
-  const visualPct =
-    clamped >= 99.95 ? 100 : clamped > 0 ? Math.min(clamped, 97.5) : 0;
-  const size = 50;
-  const strokeWidth = 5.5;
-  const radius = (size - strokeWidth) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - visualPct / 100);
-
-  return (
-    <div className="kpi-ring-wrap" role="img" aria-label={ariaLabel}>
-      <svg
-        className="kpi-ring-svg"
-        viewBox={`0 0 ${size} ${size}`}
-        width={size}
-        height={size}
-        aria-hidden="true"
-      >
-        {trackColor !== 'transparent' && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={trackColor}
-            strokeWidth={strokeWidth}
-          />
-        )}
-        {visualPct > 0 && (
-          <circle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            fill="none"
-            stroke={progressColor}
-            strokeWidth={strokeWidth}
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            strokeLinecap="butt"
-            transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          />
-        )}
-      </svg>
-      <span
-        className="kpi-ring-text"
-        style={textColor ? { color: textColor } : undefined}
-      >
-        {label}
-      </span>
-    </div>
-  );
-};
-
 export const ResultsView: React.FC<ResultsViewProps> = ({
   result,
   projectName,
@@ -717,39 +647,58 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               <div className="kpi-meta">Totale distinta</div>
             </div>
 
-            <div className="kpi-card kpi-card-with-ring">
-              <div className="kpi-card-left">
+            <div className="kpi-card kpi-card-with-bar">
+              <div className="kpi-card-top-row">
                 <div className="kpi-label">Pezzi evasi</div>
-                <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
-                <div className="kpi-meta">su {intFmt(result.requestedPieces)} pz</div>
+                <span className="kpi-pct-value">{fulfillmentRingLabel}</span>
               </div>
-              <KpiDonutRing
-                percent={fulfillmentPct}
-                label={fulfillmentRingLabel}
-                progressColor="var(--bar-cut)"
-                trackColor="transparent"
-                textColor="var(--accent-ink)"
-                ariaLabel={`Evasione ${fulfillmentRingLabel}`}
-              />
+              <div className="kpi-value kpi-value-good">{intFmt(result.fulfilledPieces)}</div>
+              <div className="kpi-bar-footer">
+                <div
+                  className="kpi-progress-track is-yield"
+                  role="progressbar"
+                  aria-valuenow={Math.round(Math.max(0, Math.min(100, fulfillmentPct)) * 10) / 10}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Evasione ${fulfillmentRingLabel}`}
+                >
+                  <div
+                    className="kpi-progress-fill"
+                    style={{ width: `${Math.max(0, Math.min(100, fulfillmentPct))}%` }}
+                  />
+                </div>
+                <div className="kpi-meta kpi-scrap-meta">
+                  {intFmt(Math.max(0, result.requestedPieces - result.fulfilledPieces))} Pezzi residui
+                </div>
+              </div>
             </div>
 
-            <div className="kpi-card kpi-card-with-ring">
-              <div className="kpi-card-left">
+            <div className="kpi-card kpi-card-with-bar">
+              <div className="kpi-card-top-row">
                 <div className="kpi-label">Resa totale</div>
-                <div className="kpi-value kpi-value-good">
-                  {fmt(result.usedMeters)} <span className="kpi-unit">m</span>
+                <span className="kpi-pct-value">{yieldRingLabel}</span>
+              </div>
+              <div className="kpi-value kpi-value-good">
+                {fmt(result.usedMeters)} <span className="kpi-unit">m</span>
+              </div>
+              <div className="kpi-bar-footer">
+                <div
+                  className="kpi-progress-track is-yield"
+                  role="progressbar"
+                  aria-valuenow={Math.round(Math.max(0, Math.min(100, yieldPct)) * 10) / 10}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Resa ${yieldRingLabel}, sfrido ${fmt(result.scrapPct, 1)}%`}
+                >
+                  <div
+                    className="kpi-progress-fill"
+                    style={{ width: `${Math.max(0, Math.min(100, yieldPct))}%` }}
+                  />
                 </div>
                 <div className="kpi-meta kpi-scrap-meta">
                   Sfrido {fmt(result.scrapMeters)} m
                 </div>
               </div>
-              <KpiDonutRing
-                percent={yieldPct}
-                label={yieldRingLabel}
-                progressColor="var(--bar-cut)"
-                trackColor="transparent"
-                ariaLabel={`Resa ${yieldRingLabel}, sfrido ${fmt(result.scrapPct, 1)}%`}
-              />
             </div>
 
             <div className="kpi-card">

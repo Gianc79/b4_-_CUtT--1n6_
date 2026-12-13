@@ -1099,6 +1099,7 @@ export const App: React.FC = () => {
         title={optimizationOutcomeModal?.title || 'Esito Ottimizzazione'}
         message={optimizationOutcomeModal?.message || ''}
         confirmText="OK"
+        headerTone="blue"
         showCancel={false}
         showCloseButton={false}
         onConfirm={() => setOptimizationOutcomeModal(null)}
