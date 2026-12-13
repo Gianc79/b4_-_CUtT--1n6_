@@ -1,4 +1,4 @@
-import { MasterRow } from '../types';
+import { MasterRow, OptimizationDataSnapshot } from '../types';
 import {
   DEFAULT_STEEL_SPECIFIC_WEIGHT,
   MAX_STEEL_SPECIFIC_WEIGHT,
@@ -182,4 +182,35 @@ export function masterStats(
     totalWeight += (q * len / 100) * unitWeight(dia, specificWeight);
   }
   return { totalQty, totalMeters, totalWeight };
+}
+
+export function masterRowsFingerprint(rows: MasterRow[]): string {
+  const totals = new Map<string, number>();
+  for (const r of validMasterRows(rows)) {
+    const d = inputNumber(r.diameter)!;
+    const l = inputNumber(r.length)!;
+    const q = inputNumber(r.qty)!;
+    const key = `${d}:${l}`;
+    totals.set(key, (totals.get(key) || 0) + q);
+  }
+  return Array.from(totals.entries())
+    .sort((a, b) => {
+      const [dA, lA] = a[0].split(':').map(Number);
+      const [dB, lB] = b[0].split(':').map(Number);
+      return dA !== dB ? dA - dB : lA - lB;
+    })
+    .map(([k, q]) => `${k}=${q}`)
+    .join(';');
+}
+
+export function buildOptimizationDataSnapshot(
+  stockDetail: MasterRow[],
+  demandDetail: MasterRow[],
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
+): OptimizationDataSnapshot {
+  return {
+    stock: masterRowsFingerprint(stockDetail),
+    demand: masterRowsFingerprint(demandDetail),
+    steelSpecificWeight: sanitizeSteelSpecificWeight(steelSpecificWeight),
+  };
 }

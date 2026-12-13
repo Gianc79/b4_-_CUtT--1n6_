@@ -44,6 +44,7 @@ interface TopBarProps {
   onChangeProjectName: (name: string) => void;
   steelSpecificWeight: number;
   onChangeSteelSpecificWeight: (value: number) => void;
+  hasStaleResults?: boolean;
   className?: string;
 }
 
@@ -60,6 +61,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onChangeProjectName,
   steelSpecificWeight,
   onChangeSteelSpecificWeight,
+  hasStaleResults = false,
   className,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -255,11 +257,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
           <button
             type="button"
-            className={activeTab === 'results' ? 'active' : ''}
+            className={`desktop-nav-opt-btn ${activeTab === 'results' ? 'active' : ''}`.trim()}
             onClick={() => onTabChange('results')}
+            title={
+              hasStaleResults
+                ? 'Dati modificati dopo l’ultima ottimizzazione: piano da aggiornare'
+                : undefined
+            }
           >
             <OfficeOptimizeIcon size={16} />
             <span>Ottimizza</span>
+            {hasStaleResults && (
+              <span className="nav-stale-dot" aria-label="Piano non aggiornato" />
+            )}
           </button>
           <button
             type="button"

@@ -47,6 +47,8 @@ interface ResultsViewProps {
   onOptimize: () => void;
   onUndoOptimize?: () => void;
   canUndoOptimize?: boolean;
+  staleResultsMessage?: string | null;
+  onClearResult?: () => void;
   onExportPlan: () => void;
   onUpdateDemand?: () => void;
   onUpdateStock: (selected: SelectedStockItem[]) => void;
@@ -68,6 +70,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onOptimize,
   onUndoOptimize,
   canUndoOptimize = false,
+  staleResultsMessage = null,
+  onClearResult,
   onExportPlan,
   onUpdateStock,
   onToast,
@@ -515,7 +519,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
         <div className="optimization-actions">
           <button
-            className="btn primary"
+            className={`btn primary ${has && staleResultsMessage ? 'is-stale-cta' : ''}`.trim()}
             type="button"
             id="optimizeBtn"
             onClick={onOptimize}
@@ -610,6 +614,40 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
       {has && result && (
         <div id="resultsContent">
+          {/* Avviso piano non aggiornato (Opzione A) dopo modifiche a Giacenza/Richiesta */}
+          {staleResultsMessage && (
+            <div className="stale-results-banner" role="alert">
+              <span className="status-banner-icon" aria-hidden="true">
+                <OfficeStatusWarningIcon size={19} />
+              </span>
+              <div className="stale-results-body">
+                <div className="status-banner-text">
+                  <strong>Piano non aggiornato</strong>
+                  <p>{staleResultsMessage}</p>
+                </div>
+                <div className="stale-results-actions">
+                  <button
+                    type="button"
+                    className="btn xs primary"
+                    onClick={onOptimize}
+                  >
+                    <OfficePlayOptimizeIcon size={13} />
+                    <span>Ricalcola ora</span>
+                  </button>
+                  {onClearResult && (
+                    <button
+                      type="button"
+                      className="btn xs ghost stale-clear-btn"
+                      onClick={onClearResult}
+                    >
+                      Azzera piano
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Messaggio esito */}
           <div className={`status-banner ${result.allFulfilled ? 'is-success' : 'is-warning'}`}>
             <span className="status-banner-icon" aria-hidden="true">
@@ -634,7 +672,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       result.requestedPieces
                     )}. Mancano ${intFmt(
                       result.requestedPieces - result.fulfilledPieces
-                    )} pezzi per esaurimento Giacenza.`}
+                    )} pezzi a causa di esaurimento Giacenza.`}
               </p>
             </div>
           </div>

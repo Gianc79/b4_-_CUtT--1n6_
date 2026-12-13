@@ -108,6 +108,12 @@ export interface OperationalRow {
 
 export type ThemeMode = 'light' | 'dark';
 
+export interface OptimizationDataSnapshot {
+  stock: string;
+  demand: string;
+  steelSpecificWeight: number;
+}
+
 export interface AppState {
   schemaVersion: number;
   projectName?: string;
@@ -116,4 +122,5 @@ export interface AppState {
   demandDetail: MasterRow[];
   result: OptimizationResult | null;
   completedOperationKeys?: string[];
+  postOptimizationSnapshot?: OptimizationDataSnapshot | null;
 }

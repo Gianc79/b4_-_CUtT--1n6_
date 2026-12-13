@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { AppState, MasterRow, SortLevel, ThemeMode } from './types';
+import { AppState, MasterRow, OptimizationDataSnapshot, SortLevel, ThemeMode } from './types';
 import {
   blankMaster,
+  buildOptimizationDataSnapshot,
   inputNumber,
   isBlankMaster,
   n,
@@ -72,6 +73,7 @@ export const App: React.FC = () => {
     demandDetail: MasterRow[];
     result: any;
     completedOperationKeys: string[];
+    postOptimizationSnapshot?: OptimizationDataSnapshot | null;
   } | null>(null);
   const [sortKind, setSortKind] = useState<'stockDetail' | 'demandDetail' | null>(null);
   const [exportTableKind, setExportTableKind] = useState<'stockDetail' | 'demandDetail' | null>(
@@ -336,6 +338,43 @@ export const App: React.FC = () => {
     state.steelSpecificWeight ?? DEFAULT_STEEL_SPECIFIC_WEIGHT
   );
 
+  // Rileva se Giacenza, Richiesta o peso specifico sono stati modificati dopo l'ultima ottimizzazione
+  const staleResultsMessage = useMemo(() => {
+    const hasResult = !!(state.result && Array.isArray(state.result.patterns));
+    const baseSnapshot = state.postOptimizationSnapshot;
+    if (!hasResult || !baseSnapshot) return null;
+
+    const currentSnapshot = buildOptimizationDataSnapshot(
+      state.stockDetail,
+      state.demandDetail,
+      steelSpecificWeight
+    );
+
+    const stockChanged = currentSnapshot.stock !== baseSnapshot.stock;
+    const demandChanged = currentSnapshot.demand !== baseSnapshot.demand;
+    const densityChanged =
+      currentSnapshot.steelSpecificWeight !== baseSnapshot.steelSpecificWeight;
+
+    if (!stockChanged && !demandChanged && !densityChanged) return null;
+
+    if (stockChanged && demandChanged) {
+      return 'I dati di Giacenza e Richiesta sono stati modificati dopo l’ultima ottimizzazione: il piano mostrato si riferisce alla configurazione precedente.';
+    }
+    if (stockChanged) {
+      return 'I dati di Giacenza sono stati modificati dopo l’ultima ottimizzazione: il piano mostrato si riferisce alla configurazione precedente.';
+    }
+    if (demandChanged) {
+      return 'I dati di Richiesta sono stati modificati dopo l’ultima ottimizzazione: il piano mostrato si riferisce alla configurazione precedente.';
+    }
+    return 'Il peso specifico dell’acciaio è stato modificato dopo l’ultima ottimizzazione: ricalcola il piano per aggiornare i pesi.';
+  }, [
+    state.result,
+    state.postOptimizationSnapshot,
+    state.stockDetail,
+    state.demandDetail,
+    steelSpecificWeight,
+  ]);
+
   const handleConfirmExportTable = (
     kind: 'stockDetail' | 'demandDetail',
     format: TableExportFormat
@@ -497,6 +536,9 @@ export const App: React.FC = () => {
         demandDetail: state.demandDetail.map(r => ({ ...r })),
         result: state.result ? JSON.parse(JSON.stringify(state.result)) : null,
         completedOperationKeys: [...(state.completedOperationKeys || [])],
+        postOptimizationSnapshot: state.postOptimizationSnapshot
+          ? { ...state.postOptimizationSnapshot }
+          : null,
       });
 
       // Scala automaticamente le barre utilizzate dalla tabella Giacenza
@@ -548,6 +590,11 @@ export const App: React.FC = () => {
         demandDetail: finalDemand,
         result: normalized,
         completedOperationKeys: [],
+        postOptimizationSnapshot: buildOptimizationDataSnapshot(
+          finalStock,
+          finalDemand,
+          steelSpecificWeight
+        ),
       }));
 
       setActiveTab('results');
@@ -561,7 +608,7 @@ export const App: React.FC = () => {
         const unmetCount = normalized.requestedPieces - normalized.fulfilledPieces;
         setOptimizationOutcomeModal({
           title: 'Ottimizzazione parziale',
-          message: `Evasi ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces}. Non evasi ${unmetCount} pezzi per esaurimento della Giacenza.`,
+          message: `Evasi ${normalized.fulfilledPieces} pezzi su ${normalized.requestedPieces}. Non evasi ${unmetCount} pezzi a causa di esaurimento della Giacenza.`,
         });
       }
     } catch (e: any) {
@@ -580,9 +627,23 @@ export const App: React.FC = () => {
       demandDetail: lastOptimizationSnapshot.demandDetail,
       result: lastOptimizationSnapshot.result,
       completedOperationKeys: lastOptimizationSnapshot.completedOperationKeys,
+      postOptimizationSnapshot: lastOptimizationSnapshot.postOptimizationSnapshot ?? null,
     }));
     setLastOptimizationSnapshot(null);
     showToast('Ottimizzazione annullata');
+  };
+
+  const handleClearResult = () => {
+    setState(prev => ({
+      ...prev,
+      result: null,
+      completedOperationKeys: [],
+      postOptimizationSnapshot: null,
+    }));
+    if (lastOptimizationSnapshot) {
+      setLastOptimizationSnapshot(null);
+    }
+    showToast('Piano di taglio azzerato');
   };
 
   const handleUpdateDemand = () => {
@@ -607,6 +668,9 @@ export const App: React.FC = () => {
       ...prev,
       demandDetail: cleanedDemand,
       result: prev.result ? { ...prev.result, unmet: [] } : null,
+      postOptimizationSnapshot: prev.result
+        ? buildOptimizationDataSnapshot(prev.stockDetail, cleanedDemand, steelSpecificWeight)
+        : null,
     }));
     if (lastOptimizationSnapshot) {
       setLastOptimizationSnapshot(null);
@@ -676,6 +740,9 @@ export const App: React.FC = () => {
             remainingStock: updatedRemaining,
             scraps: updatedScraps,
           }
+        : null,
+      postOptimizationSnapshot: prev.result
+        ? buildOptimizationDataSnapshot(newStock, prev.demandDetail, steelSpecificWeight)
         : null,
     }));
     if (lastOptimizationSnapshot) {
@@ -822,6 +889,7 @@ export const App: React.FC = () => {
         onChangeProjectName={handleProjectNameChange}
         steelSpecificWeight={steelSpecificWeight}
         onChangeSteelSpecificWeight={handleSteelSpecificWeightChange}
+        hasStaleResults={staleResultsMessage !== null}
       />
 
       <div
@@ -858,15 +926,8 @@ export const App: React.FC = () => {
               <MasterTable
                 kind="demandDetail"
                 title="Richiesta"
-                subtitle={
-                  <>
-                    Gestisci la distinta dei tagli richiesti.
-                    <br />
-                    La barra di verifica controlla automaticamente la copertura rispetto alla Giacenza attuale.
-                  </>
-                }
+                subtitle="Gestisci la distinta dei tagli richiesti."
                 rows={state.demandDetail}
-                counterpartRows={state.stockDetail}
                 onChangeRows={handleDemandChange}
                 onOpenSort={() => setSortKind('demandDetail')}
                 onImportXls={f => handleImportXls(f, 'demandDetail')}
@@ -932,7 +993,6 @@ export const App: React.FC = () => {
                       title="Richiesta"
                       subtitle="Gestisci la distinta dei tagli richiesti."
                       rows={state.demandDetail}
-                      counterpartRows={state.stockDetail}
                       onChangeRows={handleDemandChange}
                       onOpenSort={() => setSortKind('demandDetail')}
                       onImportXls={f => handleImportXls(f, 'demandDetail')}
@@ -960,6 +1020,8 @@ export const App: React.FC = () => {
                 onOptimize={() => setConfirmOptimizeModalOpen(true)}
                 onUndoOptimize={handleUndoOptimization}
                 canUndoOptimize={lastOptimizationSnapshot !== null}
+                staleResultsMessage={staleResultsMessage}
+                onClearResult={handleClearResult}
                 onExportPlan={() =>
                   exportPlanXls(state.result, showToast, state.projectName, steelSpecificWeight)
                 }
@@ -990,6 +1052,7 @@ export const App: React.FC = () => {
         }
         activeTab={activeTab}
         onTabChange={handleTabChange}
+        hasStaleResults={staleResultsMessage !== null}
       />
 
       <SortDialog

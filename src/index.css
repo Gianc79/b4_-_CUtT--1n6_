@@ -1116,18 +1116,47 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.kpi-card-top-row .kpi-label {
+  white-space: nowrap;
   min-width: 0;
 }
 
 .kpi-pct-value {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   color: var(--accent-ink);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 5px;
+  padding: 2px 5px;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.1;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .kpi-grid-4 .kpi-card {
+    padding: 12px 11px;
+  }
+  .kpi-card-top-row {
+    gap: 4px;
+  }
+  .kpi-card-top-row .kpi-label {
+    font-size: 11px;
+  }
+  .kpi-pct-value {
+    font-size: 10.5px;
+    padding: 2px 4.5px;
+  }
 }
 
 .kpi-bar-footer {
@@ -1181,8 +1210,7 @@ textarea:focus-visible {
   color: #cbd5e1;
 }
 
-/* Live Coverage Strip & Efficiency Strip */
-.coverage-strip,
+/* Status Banner & Active Filter Notice */
 .active-filter-notice,
 .status-banner {
   display: flex;
@@ -1196,14 +1224,12 @@ textarea:focus-visible {
   line-height: 1.4;
 }
 
-.coverage-strip.is-ok,
 .status-banner.is-success {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-ink);
 }
 
-.coverage-strip.has-warning,
 .status-banner.is-warning {
   background: var(--warn-soft);
   border-color: var(--warn-border);
@@ -1218,7 +1244,6 @@ textarea:focus-visible {
   flex-wrap: wrap;
 }
 
-.coverage-icon,
 .status-banner-icon {
   flex-shrink: 0;
   display: inline-flex;
@@ -1237,6 +1262,82 @@ textarea:focus-visible {
 .status-banner-text p {
   margin: 0;
   font-size: 12.5px;
+}
+
+/* Banner Piano non aggiornato (Opzione A) */
+.stale-results-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1.5px solid var(--warn-border);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 2px 10px rgba(217, 119, 6, 0.12);
+}
+
+.stale-results-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stale-results-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.stale-clear-btn {
+  background: var(--surface);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.stale-clear-btn:hover {
+  background: rgba(217, 119, 6, 0.12);
+}
+
+.btn.primary.is-stale-cta {
+  position: relative;
+  box-shadow: 0 0 0 2px var(--warn-border), var(--shadow-sm);
+}
+
+.desktop-nav-opt-btn {
+  position: relative;
+}
+
+.floating-nav-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-stale-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #f59e0b;
+  border: 1.5px solid #0f2942;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.35);
+}
+
+.nav-stale-dot.is-bottom {
+  position: absolute;
+  top: -2px;
+  right: -4px;
 }
 
 .efficiency-strip {
@@ -1329,9 +1430,13 @@ textarea:focus-visible {
 }
 
 .master-panel-head {
+  position: sticky;
+  top: var(--master-sticky-top, 56px);
+  z-index: 22;
   flex-direction: column;
   align-items: stretch;
   gap: 0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
 }
 
 .master-panel-head h3,
@@ -1448,9 +1553,16 @@ html[data-theme="dark"] #page-results .panel-head p {
 }
 
 .delete-mode-close-x {
-  font-size: 21px;
-  line-height: 1;
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  line-height: 0;
+}
+
+.delete-mode-close-x svg {
+  display: block;
 }
 
 .delete-mode-btn:hover {
@@ -1920,6 +2032,13 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
   animation: fadeSlideIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.master-panel .selection-action-bar {
+  position: sticky;
+  top: var(--master-selection-sticky-top, 114px);
+  z-index: 21;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
 .selection-bar-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2023,7 +2142,7 @@ html[data-theme="dark"] .diameter-popover-option.active .diameter-option-meta {
 /* Intestazione fissa allo scroll nelle schermate Giacenza e Richiesta */
 .master-table thead th {
   position: sticky;
-  top: var(--master-sticky-top, 56px);
+  top: var(--master-thead-sticky-top, 114px);
   z-index: 18;
   box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
 }

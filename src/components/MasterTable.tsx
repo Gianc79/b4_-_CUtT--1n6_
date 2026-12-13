@@ -20,8 +20,6 @@ import {
   OfficeTrashIcon,
   OfficeAddCircleIcon,
   OfficeUndoIcon,
-  OfficeStatusSuccessIcon,
-  OfficeStatusWarningIcon,
   OfficeRulerIcon,
   OfficeWeightIcon,
 } from './OfficeIcons';
@@ -34,7 +32,6 @@ interface MasterTableProps {
   title: string;
   subtitle: React.ReactNode;
   rows: MasterRow[];
-  counterpartRows?: MasterRow[];
   onChangeRows: (rows: MasterRow[]) => void;
   onOpenSort: () => void;
   onImportXls: (file: File) => void;
@@ -57,15 +54,6 @@ interface DeletedBatchRecord {
   batchKey: string;
 }
 
-interface CoverageEntry {
-  diameter: number;
-  demandMeters: number;
-  stockMeters: number;
-  maxDemandLength: number;
-  maxStockLength: number;
-  status: 'ok' | 'low' | 'missing';
-}
-
 interface SwipeState {
   rowId: string;
   startX: number;
@@ -81,7 +69,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   title,
   subtitle,
   rows,
-  counterpartRows,
   onChangeRows,
   onOpenSort,
   onImportXls,
@@ -105,9 +92,13 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const stickySectionHeadRef = useRef<HTMLDivElement>(null);
+  const stickyPanelHeadRef = useRef<HTMLDivElement>(null);
+  const stickySelectionBarRef = useRef<HTMLDivElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
   const bottomActionsRef = useRef<HTMLTableSectionElement>(null);
   const [stickyHeadHeight, setStickyHeadHeight] = useState<number>(56);
+  const [stickyPanelHeadHeight, setStickyPanelHeadHeight] = useState<number>(58);
+  const [stickySelectionBarHeight, setStickySelectionBarHeight] = useState<number>(0);
 
   const lastAddedRowIdRef = useRef<string | null>(null);
   const lastEnterTimestampRef = useRef<number>(0);
@@ -170,25 +161,48 @@ export const MasterTable: React.FC<MasterTableProps> = ({
     setSelectedRowIds(new Set());
   }, [selectedDiameters]);
 
-  // Misura dinamica dell'altezza del titolo sticky per agganciare perfettamente l'intestazione tabella
+  // Misura dinamica delle fasce sticky (Testata sezione + Elenco + barra selezione) per agganciare perfettamente l'intestazione tabella
   useEffect(() => {
     const headEl = stickySectionHeadRef.current;
-    if (!headEl) return;
+    const panelHeadEl = stickyPanelHeadRef.current;
+    const selBarEl = stickySelectionBarRef.current;
+    if (!headEl && !panelHeadEl && !selBarEl) return;
 
-    const updateHeight = () => {
-      const h = Math.round(headEl.getBoundingClientRect().height);
-      if (h > 0) setStickyHeadHeight(h);
+    const updateHeights = () => {
+      if (headEl) {
+        const h = Math.round(headEl.getBoundingClientRect().height);
+        if (h > 0) setStickyHeadHeight(h);
+      }
+      if (panelHeadEl) {
+        const ph = Math.round(panelHeadEl.getBoundingClientRect().height);
+        if (ph > 0) setStickyPanelHeadHeight(ph);
+      }
+      if (selBarEl) {
+        const sh = Math.round(selBarEl.getBoundingClientRect().height);
+        setStickySelectionBarHeight(sh > 0 ? sh : 0);
+      } else {
+        setStickySelectionBarHeight(0);
+      }
     };
 
-    updateHeight();
+    updateHeights();
     if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateHeight);
-      observer.observe(headEl);
+      const observer = new ResizeObserver(updateHeights);
+      if (headEl) observer.observe(headEl);
+      if (panelHeadEl) observer.observe(panelHeadEl);
+      if (selBarEl) observer.observe(selBarEl);
       return () => observer.disconnect();
     }
-    window.addEventListener('resize', updateHeight);
-    return () => window.removeEventListener('resize', updateHeight);
-  }, []);
+    window.addEventListener('resize', updateHeights);
+    return () => window.removeEventListener('resize', updateHeights);
+  }, [isSelectionMode]);
+
+  const panelStickyTop = Math.max(0, stickyHeadHeight - 1);
+  const selectionStickyTop = Math.max(0, panelStickyTop + stickyPanelHeadHeight - 1);
+  const theadStickyTop = Math.max(
+    0,
+    selectionStickyTop + (isSelectionMode && stickySelectionBarHeight > 0 ? stickySelectionBarHeight - 1 : 0)
+  );
 
   /**
    * Mantiene la nuova riga e il pulsante "Aggiungi riga" visibili nell'area attiva
@@ -214,7 +228,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       animateScrollTop(scrollEl, scrollEl.scrollTop + delta, 280);
     } else if (rowEl) {
       const rowRect = rowEl.getBoundingClientRect();
-      const visibleTop = scrollRect.top + stickyHeadHeight + 48;
+      const visibleTop = scrollRect.top + theadStickyTop + 48;
       if (rowRect.top < visibleTop) {
         animateScrollTop(scrollEl, scrollEl.scrollTop + (rowRect.top - visibleTop), 260);
       }
@@ -272,57 +286,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       validRowCount: validCount,
     };
   }, [effectiveRows, steelSpecificWeight]);
-
-  // Controllo live di copertura Giacenza -> Richiesta (solo nella scheda Richiesta)
-  const stockCoverage = useMemo<CoverageEntry[]>(() => {
-    if (kind !== 'demandDetail' || !counterpartRows) return [];
-
-    const stockByDia = new Map<number, { meters: number; maxLen: number }>();
-    for (const r of counterpartRows) {
-      const d = inputNumber(r.diameter);
-      const q = inputNumber(r.qty);
-      const l = inputNumber(r.length);
-      if (validDiameter(d) && q && l && q > 0 && l > 0) {
-        const prev = stockByDia.get(d!) || { meters: 0, maxLen: 0 };
-        prev.meters += (q * l) / 100;
-        prev.maxLen = Math.max(prev.maxLen, l);
-        stockByDia.set(d!, prev);
-      }
-    }
-
-    const demandByDia = new Map<number, { meters: number; maxLen: number }>();
-    for (const r of effectiveRows) {
-      const d = inputNumber(r.diameter);
-      const q = inputNumber(r.qty);
-      const l = inputNumber(r.length);
-      if (validDiameter(d) && q && l && q > 0 && l > 0) {
-        const prev = demandByDia.get(d!) || { meters: 0, maxLen: 0 };
-        prev.meters += (q * l) / 100;
-        prev.maxLen = Math.max(prev.maxLen, l);
-        demandByDia.set(d!, prev);
-      }
-    }
-
-    const entries: CoverageEntry[] = [];
-    for (const [diameter, dem] of Array.from(demandByDia.entries()).sort((a, b) => a[0] - b[0])) {
-      const stk = stockByDia.get(diameter) || { meters: 0, maxLen: 0 };
-      let status: 'ok' | 'low' | 'missing' = 'ok';
-      if (stk.meters <= 0) {
-        status = 'missing';
-      } else if (stk.meters < dem.meters || stk.maxLen < dem.maxLen) {
-        status = 'low';
-      }
-      entries.push({
-        diameter,
-        demandMeters: dem.meters,
-        stockMeters: stk.meters,
-        maxDemandLength: dem.maxLen,
-        maxStockLength: stk.maxLen,
-        status,
-      });
-    }
-    return entries;
-  }, [kind, counterpartRows, effectiveRows]);
 
   const checkDuplicates = (currentId: string, currentRows: MasterRow[]) => {
     const currentRow = currentRows.find(r => r.id === currentId);
@@ -887,7 +850,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       ? 'L’elemento selezionato sta per essere eliminato definitivamente. Continuare?'
       : `I ${selectedRowIds.size} elementi selezionati stanno per essere eliminati definitivamente. Continuare?`;
 
-  const coverageIssues = stockCoverage.filter(c => c.status !== 'ok');
   const sectionKind = kind === 'stockDetail' ? 'stock' : 'demand';
 
   return (
@@ -898,7 +860,9 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       data-section={sectionKind}
       style={
         {
-          '--master-sticky-top': `${Math.max(0, stickyHeadHeight - 1)}px`,
+          '--master-sticky-top': `${panelStickyTop}px`,
+          '--master-selection-sticky-top': `${selectionStickyTop}px`,
+          '--master-thead-sticky-top': `${theadStickyTop}px`,
         } as React.CSSProperties
       }
     >
@@ -1011,49 +975,10 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         );
       })()}
 
-      {/* Barra controllo copertura scorte (visibile in Richiesta quando ci sono record validi) */}
-      {kind === 'demandDetail' && stockCoverage.length > 0 && (
-        <div
-          className={`coverage-strip ${coverageIssues.length > 0 ? 'has-warning' : 'is-ok'}`}
-          role="status"
-        >
-          <span className="coverage-icon" aria-hidden="true">
-            {coverageIssues.length > 0 ? (
-              <OfficeStatusWarningIcon size={19} />
-            ) : (
-              <OfficeStatusSuccessIcon size={19} />
-            )}
-          </span>
-          <div className="coverage-body">
-            {coverageIssues.length === 0 ? (
-              <span>
-                <strong>Copertura Giacenza ok</strong> —{' '}
-                {stockCoverage.length === 1
-                  ? 'scorte sufficienti per il diametro richiesto.'
-                  : 'scorte sufficienti per i diametri richiesti.'}
-              </span>
-            ) : (
-              <span>
-                <strong>Verifica Giacenza:</strong>{' '}
-                {coverageIssues
-                  .map(c =>
-                    c.status === 'missing'
-                      ? `Ø ${c.diameter} assente in giacenza`
-                      : c.maxStockLength < c.maxDemandLength
-                      ? `Ø ${c.diameter} barre max ${fmt(c.maxStockLength / 100)} m < taglio ${fmt(c.maxDemandLength / 100)} m`
-                      : `Ø ${c.diameter} scorta ridotta (${fmt(c.stockMeters)} m su ${fmt(c.demandMeters)} m)`
-                  )
-                  .join(' · ')}
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Pannello Tabella Dati */}
       <div className="panel master-panel">
-        {/* Fascia 1: Titolo Elenco + Azioni Ordina e Cestino */}
-        <div className="panel-head master-panel-head">
+        {/* Fascia 1: Titolo Elenco + Azioni Ordina e Cestino (fissa allo scroll) */}
+        <div ref={stickyPanelHeadRef} className="panel-head master-panel-head">
           <div className="panel-head-top-row">
             <h3>{kind === 'stockDetail' ? 'Elenco Giacenza' : 'Elenco Richiesta'}</h3>
 
@@ -1085,7 +1010,14 @@ export const MasterTable: React.FC<MasterTableProps> = ({
               >
                 {isSelectionMode ? (
                   <span className="delete-mode-close-x" aria-hidden="true">
-                    ×
+                    <svg viewBox="0 0 16 16" width="15" height="15" fill="none">
+                      <path
+                        d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                    </svg>
                   </span>
                 ) : (
                   <OfficeTrashIcon size={25} />
@@ -1097,7 +1029,12 @@ export const MasterTable: React.FC<MasterTableProps> = ({
 
         {/* Barra contestuale di eliminazione su una sola riga (3 pulsanti) */}
         {isSelectionMode && (
-          <div className="selection-action-bar" role="region" aria-label="Azioni eliminazione righe">
+          <div
+            ref={stickySelectionBarRef}
+            className="selection-action-bar"
+            role="region"
+            aria-label="Azioni eliminazione righe"
+          >
             <div className="selection-bar-actions">
               <button
                 type="button"

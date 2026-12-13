@@ -10,12 +10,14 @@ import {
 interface BottomNavProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
+  hasStaleResults?: boolean;
   className?: string;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onTabChange,
+  hasStaleResults = false,
   className,
 }) => {
   return (
@@ -47,9 +49,14 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         type="button"
         className={`floating-nav-item ${activeTab === 'results' ? 'active' : ''}`}
         onClick={() => onTabChange('results')}
-        aria-label="Scheda Ottimizza"
+        aria-label={
+          hasStaleResults ? 'Scheda Ottimizza (piano non aggiornato)' : 'Scheda Ottimizza'
+        }
       >
-        <OfficeOptimizeIcon size={22} />
+        <span className="floating-nav-icon-wrap">
+          <OfficeOptimizeIcon size={22} />
+          {hasStaleResults && <span className="nav-stale-dot is-bottom" aria-hidden="true" />}
+        </span>
         <span className="nav-item-label">Ottimizza</span>
       </button>
 

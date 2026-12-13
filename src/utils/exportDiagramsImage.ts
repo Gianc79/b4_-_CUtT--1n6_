@@ -85,7 +85,7 @@ function drawDiagramCard(
   let tagX = cardX + 94 + metaWidth;
   ctx.font = '600 11px "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
 
-  const cutText = `Taglio: ${p.cutCount > 1 ? `${p.cutCount}× ` : ''}${fmt(p.cutLength / 100)} m`;
+  const cutText = `Taglio: ${fmt(p.cutLength / 100)} m${p.cutCount > 1 ? ` ×${p.cutCount}` : ''}`;
   const cutW = ctx.measureText(cutText).width;
   ctx.fillStyle = '#f0fdf4';
   ctx.strokeStyle = '#bbf7d0';

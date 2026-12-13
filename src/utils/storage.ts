@@ -1,6 +1,7 @@
-import { AppState, MasterRow, ThemeMode } from '../types';
+import { AppState, MasterRow, OptimizationDataSnapshot, ThemeMode } from '../types';
 import {
   blankMaster,
+  buildOptimizationDataSnapshot,
   newId,
   normalizeFieldValue,
   sanitizeSteelSpecificWeight,
@@ -79,7 +80,33 @@ function migrateOldState(d: Record<string, unknown>): AppState {
     demandDetail: demand,
     result: null,
     completedOperationKeys: [],
+    postOptimizationSnapshot: null,
   };
+}
+
+function normalizeSnapshot(
+  raw: unknown,
+  stockDetail: MasterRow[],
+  demandDetail: MasterRow[],
+  steelSpecificWeight: number,
+  hasResult: boolean
+): OptimizationDataSnapshot | null {
+  if (!hasResult) return null;
+  if (
+    raw &&
+    typeof raw === 'object' &&
+    typeof (raw as Record<string, unknown>).stock === 'string' &&
+    typeof (raw as Record<string, unknown>).demand === 'string'
+  ) {
+    return {
+      stock: (raw as Record<string, unknown>).stock as string,
+      demand: (raw as Record<string, unknown>).demand as string,
+      steelSpecificWeight: sanitizeSteelSpecificWeight(
+        (raw as Record<string, unknown>).steelSpecificWeight
+      ),
+    };
+  }
+  return buildOptimizationDataSnapshot(stockDetail, demandDetail, steelSpecificWeight);
 }
 
 function migrateV2State(d: Record<string, unknown>): AppState {
@@ -93,15 +120,26 @@ function migrateV2State(d: Record<string, unknown>): AppState {
         }))
       : [blankMaster()];
   const dia = Number((d.result as Record<string, unknown>)?.diameter) || Number(d.diameter);
+  const steelSpecificWeight = sanitizeSteelSpecificWeight(d.steelSpecificWeight);
+  const stockDetail = masterRows(d.stockDetail);
+  const demandDetail = masterRows(d.demandDetail);
+  const result = normalizeResultRows(d.result as any, dia);
   return {
     schemaVersion: SCHEMA_VERSION,
     projectName:
       typeof d.projectName === 'string' ? d.projectName.slice(0, MAX_PROJECT_NAME_LENGTH) : '',
-    steelSpecificWeight: sanitizeSteelSpecificWeight(d.steelSpecificWeight),
-    stockDetail: masterRows(d.stockDetail),
-    demandDetail: masterRows(d.demandDetail),
-    result: normalizeResultRows(d.result as any, dia),
+    steelSpecificWeight,
+    stockDetail,
+    demandDetail,
+    result,
     completedOperationKeys: [],
+    postOptimizationSnapshot: normalizeSnapshot(
+      null,
+      stockDetail,
+      demandDetail,
+      steelSpecificWeight,
+      result !== null
+    ),
   };
 }
 
@@ -115,17 +153,29 @@ export function normalizeNewState(d: any): AppState {
     length: normalizeFieldValue(r.length),
   });
 
+  const steelSpecificWeight = sanitizeSteelSpecificWeight(d.steelSpecificWeight);
+  const stockDetail = rows(d.stockDetail, master);
+  const demandDetail = rows(d.demandDetail, master);
+  const result = normalizeResultRows(d.result as any, null);
+
   return {
     schemaVersion: SCHEMA_VERSION,
     projectName:
       typeof d.projectName === 'string' ? d.projectName.slice(0, MAX_PROJECT_NAME_LENGTH) : '',
-    steelSpecificWeight: sanitizeSteelSpecificWeight(d.steelSpecificWeight),
-    stockDetail: rows(d.stockDetail, master),
-    demandDetail: rows(d.demandDetail, master),
-    result: normalizeResultRows(d.result as any, null),
+    steelSpecificWeight,
+    stockDetail,
+    demandDetail,
+    result,
     completedOperationKeys: Array.isArray(d.completedOperationKeys)
       ? d.completedOperationKeys.filter((x: unknown): x is string => typeof x === 'string')
       : [],
+    postOptimizationSnapshot: normalizeSnapshot(
+      d.postOptimizationSnapshot,
+      stockDetail,
+      demandDetail,
+      steelSpecificWeight,
+      result !== null
+    ),
   };
 }
 
@@ -138,6 +188,7 @@ export function defaults(): AppState {
     demandDetail: [blankMaster()],
     result: null,
     completedOperationKeys: [],
+    postOptimizationSnapshot: null,
   };
 }
 

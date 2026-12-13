@@ -23,8 +23,7 @@ export const HelpView: React.FC = () => {
               il numero di barre/pezzi (1 – 10.000) e la lunghezza in centimetri (1 – 1.200 cm).
               Premendo <strong>Invio</strong> la tastiera rimane attiva per tutta la sequenza:
               sull&apos;ultima riga la nuova voce eredita il diametro precedente con il campo
-              selezionato pronto per conferma o modifica. In <strong>Richiesta</strong> una barra
-              di verifica controlla in tempo reale la copertura della Giacenza.
+              selezionato pronto per conferma o modifica.
             </p>
           </div>
         </div>

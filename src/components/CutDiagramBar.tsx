@@ -123,8 +123,8 @@ export const CutDiagramBar: React.FC<CutDiagramBarProps> = ({
         <div className="cut-diagram-right">
           <div className="cut-diagram-legend-inline">
             <span className="cut-summary-cut">
-              Taglio {cutCount > 1 ? `${cutCount}× ` : ''}
-              {fmt(cutLength / 100)} m
+              Taglio {fmt(cutLength / 100)} m
+              {cutCount > 1 ? ` ×${cutCount}` : ''}
             </span>
             {recoveryUnits > 0 && (
               <>
