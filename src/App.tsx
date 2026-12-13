@@ -85,6 +85,7 @@ export const App: React.FC = () => {
     demandDetail: null,
   });
   const [showExitModal, setShowExitModal] = useState<boolean>(false);
+  const [confirmOptimizeModalOpen, setConfirmOptimizeModalOpen] = useState<boolean>(false);
   const [stockFilterDiameters, setStockFilterDiameters] = useState<number[]>([]);
   const [demandFilterDiameters, setDemandFilterDiameters] = useState<number[]>([]);
 
@@ -889,7 +890,7 @@ export const App: React.FC = () => {
                   <button
                     type="button"
                     className="btn primary"
-                    onClick={handleOptimize}
+                    onClick={() => setConfirmOptimizeModalOpen(true)}
                   >
                     <OfficePlayOptimizeIcon size={15} />
                     <span>
@@ -956,7 +957,7 @@ export const App: React.FC = () => {
                 completedOperationKeys={state.completedOperationKeys || []}
                 onToggleOperationComplete={handleToggleOperationComplete}
                 onResetCompletedOperations={handleResetCompletedOperations}
-                onOptimize={handleOptimize}
+                onOptimize={() => setConfirmOptimizeModalOpen(true)}
                 onUndoOptimize={handleUndoOptimization}
                 canUndoOptimize={lastOptimizationSnapshot !== null}
                 onExportPlan={() =>
@@ -1092,6 +1093,31 @@ export const App: React.FC = () => {
         showCancel={false}
         showCloseButton={false}
         onConfirm={() => setImportErrorModal(null)}
+      />
+
+      <ConfirmModal
+        isOpen={confirmOptimizeModalOpen}
+        title="Conferma ottimizzazione"
+        message={
+          activeFilterDiameters.length === 1
+            ? `Verrà eseguito il piano di taglio solo per il diametro Ø ${activeFilterDiameters[0]} mm e le barre utilizzate saranno scalate dalla Giacenza. Continuare?`
+            : activeFilterDiameters.length > 1
+            ? `Verrà eseguito il piano di taglio per i diametri filtrati (${activeFilterDiameters
+                .map(d => `Ø ${d}`)
+                .join(', ')} mm) e le barre utilizzate saranno scalate dalla Giacenza. Continuare?`
+            : 'Verrà generato il nuovo piano di taglio e le barre utilizzate saranno scalate automaticamente dalla Giacenza. Continuare?'
+        }
+        confirmText="Esegui"
+        cancelText="Annulla"
+        headerTone="blue"
+        showCancel={true}
+        showCloseButton={false}
+        closeOnBackdrop={false}
+        onConfirm={() => {
+          setConfirmOptimizeModalOpen(false);
+          handleOptimize();
+        }}
+        onCancel={() => setConfirmOptimizeModalOpen(false)}
       />
 
       <ConfirmModal
