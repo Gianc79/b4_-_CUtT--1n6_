@@ -17,6 +17,7 @@ import {
   validDiameter,
   resultKey,
 } from './math';
+import { DEFAULT_STEEL_SPECIFIC_WEIGHT } from './constants';
 
 interface InputItem {
   diameter: number;
@@ -166,7 +167,8 @@ function chooseBetter(
 export function runOptimizationSingle(
   stockRows: InputItem[],
   demandRows: InputItem[],
-  diameter: number
+  diameter: number,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ): OptimizationResult {
   const initialStock = stockRows.map(s => ({ ...s, remaining: s.qty }));
   const demand = demandRows.map(d => ({ ...d, remaining: d.qty }));
@@ -373,7 +375,7 @@ export function runOptimizationSingle(
     units,
     length: units,
     qty,
-    weight: qty * (units / 100) * unitWeight(diameter),
+    weight: qty * (units / 100) * unitWeight(diameter, steelSpecificWeight),
   })).sort((a, b) => b.units - a.units);
 
   return {
@@ -407,7 +409,8 @@ export function runOptimizationSingle(
 
 export function runOptimization(
   stockRows: MasterRow[],
-  demandRows: MasterRow[]
+  demandRows: MasterRow[],
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ): OptimizationResult {
   const stock = validateInputRows(stockRows, 'Giacenza');
   const demand = validateInputRows(demandRows, 'Richiesta');
@@ -424,7 +427,8 @@ export function runOptimization(
     runOptimizationSingle(
       stock.filter(x => x.diameter === dia),
       demand.filter(x => x.diameter === dia),
-      dia
+      dia,
+      steelSpecificWeight
     )
   );
 

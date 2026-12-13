@@ -6,10 +6,16 @@ import {
   isBlankMaster,
   n,
   newId,
+  sanitizeSteelSpecificWeight,
   validDiameter,
   validMasterRows,
 } from './utils/math';
-import { APP_NAME, APP_VERSION_LABEL } from './utils/constants';
+import {
+  APP_NAME,
+  APP_VERSION_LABEL,
+  DEFAULT_STEEL_SPECIFIC_WEIGHT,
+  MAX_PROJECT_NAME_LENGTH,
+} from './utils/constants';
 import { normalizeResultRows, runOptimization } from './utils/optimizer';
 import {
   loadState,
@@ -325,6 +331,10 @@ export const App: React.FC = () => {
     setExportTableKind(kind);
   };
 
+  const steelSpecificWeight = sanitizeSteelSpecificWeight(
+    state.steelSpecificWeight ?? DEFAULT_STEEL_SPECIFIC_WEIGHT
+  );
+
   const handleConfirmExportTable = (
     kind: 'stockDetail' | 'demandDetail',
     format: TableExportFormat
@@ -339,7 +349,8 @@ export const App: React.FC = () => {
       isStock ? 'giacenza' : 'richiesta',
       format,
       showToast,
-      state.projectName
+      state.projectName,
+      steelSpecificWeight
     );
   };
 
@@ -351,7 +362,12 @@ export const App: React.FC = () => {
   };
 
   const handleProjectNameChange = (name: string) => {
-    setState(prev => ({ ...prev, projectName: name }));
+    setState(prev => ({ ...prev, projectName: name.slice(0, MAX_PROJECT_NAME_LENGTH) }));
+  };
+
+  const handleSteelSpecificWeightChange = (value: number) => {
+    const safe = sanitizeSteelSpecificWeight(value);
+    setState(prev => ({ ...prev, steelSpecificWeight: safe }));
   };
 
   const handleStockChange = (newStock: MasterRow[]) => {
@@ -464,7 +480,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      const res = runOptimization(effectiveStock, effectiveDemand);
+      const res = runOptimization(effectiveStock, effectiveDemand, steelSpecificWeight);
       const normalized = normalizeResultRows(res, null);
 
       if (!normalized) {
@@ -803,6 +819,8 @@ export const App: React.FC = () => {
         onToggleTheme={handleToggleTheme}
         projectName={state.projectName || ''}
         onChangeProjectName={handleProjectNameChange}
+        steelSpecificWeight={steelSpecificWeight}
+        onChangeSteelSpecificWeight={handleSteelSpecificWeightChange}
       />
 
       <div
@@ -831,6 +849,7 @@ export const App: React.FC = () => {
                 onToast={showToast}
                 selectedDiameters={stockFilterDiameters}
                 onSelectDiameters={setStockFilterDiameters}
+                steelSpecificWeight={steelSpecificWeight}
               />
             )}
 
@@ -854,6 +873,7 @@ export const App: React.FC = () => {
                 onToast={showToast}
                 selectedDiameters={demandFilterDiameters}
                 onSelectDiameters={setDemandFilterDiameters}
+                steelSpecificWeight={steelSpecificWeight}
               />
             )}
 
@@ -902,6 +922,7 @@ export const App: React.FC = () => {
                       onToast={showToast}
                       selectedDiameters={stockFilterDiameters}
                       onSelectDiameters={setStockFilterDiameters}
+                      steelSpecificWeight={steelSpecificWeight}
                     />
                   </div>
                   <div className="split-column">
@@ -918,6 +939,7 @@ export const App: React.FC = () => {
                       onToast={showToast}
                       selectedDiameters={demandFilterDiameters}
                       onSelectDiameters={setDemandFilterDiameters}
+                      steelSpecificWeight={steelSpecificWeight}
                     />
                   </div>
                 </div>
@@ -928,6 +950,7 @@ export const App: React.FC = () => {
               <ResultsView
                 result={state.result}
                 projectName={state.projectName}
+                steelSpecificWeight={steelSpecificWeight}
                 activeFilterDiameters={activeFilterDiameters}
                 onClearActiveFilter={handleClearActiveFilter}
                 completedOperationKeys={state.completedOperationKeys || []}
@@ -936,7 +959,9 @@ export const App: React.FC = () => {
                 onOptimize={handleOptimize}
                 onUndoOptimize={handleUndoOptimization}
                 canUndoOptimize={lastOptimizationSnapshot !== null}
-                onExportPlan={() => exportPlanXls(state.result, showToast, state.projectName)}
+                onExportPlan={() =>
+                  exportPlanXls(state.result, showToast, state.projectName, steelSpecificWeight)
+                }
                 onUpdateDemand={handleUpdateDemand}
                 onUpdateStock={handleUpdateStock}
                 onToast={showToast}

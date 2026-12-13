@@ -7,6 +7,10 @@ import { CutDiagramBar } from './CutDiagramBar';
 import { ConfirmModal } from './ConfirmModal';
 import { ExportPlanModal } from './ExportPlanModal';
 import {
+  HeaderCheckboxFilter,
+  HeaderCheckboxFilterOption,
+} from './HeaderCheckboxFilter';
+import {
   exportDiagramsAsPng,
   exportDiagramsAsPdf,
   downloadDiagramsPdf,
@@ -21,7 +25,6 @@ import {
   OfficeStatusWarningIcon,
   OfficeTableViewIcon,
   OfficeDiagramViewIcon,
-  SearchIcon,
 } from './OfficeIcons';
 
 export interface SelectedStockItem {
@@ -35,6 +38,7 @@ export interface SelectedStockItem {
 interface ResultsViewProps {
   result: OptimizationResult | null;
   projectName?: string;
+  steelSpecificWeight?: number;
   activeFilterDiameters?: number[];
   onClearActiveFilter?: () => void;
   completedOperationKeys?: string[];
@@ -137,20 +141,14 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   onExportPlan,
   onUpdateStock,
   onToast,
+  steelSpecificWeight,
 }) => {
   const [displayMode, setDisplayMode] = useState<'table' | 'visual'>('table');
-  const [resultDiaFilter, setResultDiaFilter] = useState<number | 'all'>('all');
-  const [idSearch, setIdSearch] = useState('');
-  const [openHeaderFilter, setOpenHeaderFilter] = useState<'id' | 'dia' | null>(null);
-  const [headerFilterPos, setHeaderFilterPos] = useState<{
-    top: number;
-    left: number;
-    width: number;
-  } | null>(null);
-  const idSearchInputRef = useRef<HTMLInputElement>(null);
-  const idFilterBtnRef = useRef<HTMLButtonElement>(null);
-  const diaFilterBtnRef = useRef<HTMLButtonElement>(null);
-  const headerFilterPopoverRef = useRef<HTMLDivElement>(null);
+  const [planSelectedDias, setPlanSelectedDias] = useState<number[]>([]);
+  const [planSelectedIds, setPlanSelectedIds] = useState<number[]>([]);
+  const [usedBarsSelectedDias, setUsedBarsSelectedDias] = useState<number[]>([]);
+  const [unmetSelectedDias, setUnmetSelectedDias] = useState<number[]>([]);
+  const [scrapsSelectedDias, setScrapsSelectedDias] = useState<number[]>([]);
   const planPanelHeadRef = useRef<HTMLDivElement>(null);
   const [planHeadHeight, setPlanHeadHeight] = useState(46);
   const [selectedStockKeys, setSelectedStockKeys] = useState<Set<string>>(new Set());
@@ -159,6 +157,15 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   const [alertModalMessage, setAlertModalMessage] = useState<string | null>(null);
 
   const has = !!(result && Array.isArray(result.patterns));
+
+  // Azzera eventuali filtri locali quando cambia il risultato di ottimizzazione
+  useEffect(() => {
+    setPlanSelectedDias([]);
+    setPlanSelectedIds([]);
+    setUsedBarsSelectedDias([]);
+    setUnmetSelectedDias([]);
+    setScrapsSelectedDias([]);
+  }, [result]);
 
   // Misura dinamica dell'altezza della fascia "Piano Operativo di Taglio" per agganciare perfettamente la progress bar sticky
   useEffect(() => {
@@ -180,90 +187,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     return () => window.removeEventListener('resize', updateHeight);
   }, [has]);
 
-  // Chiude eventuali popover filtro intestazione al cambio vista
-  useEffect(() => {
-    setOpenHeaderFilter(null);
-  }, [displayMode]);
-
-  const computeHeaderFilterPosition = (kind: 'id' | 'dia') => {
-    const btn = kind === 'id' ? idFilterBtnRef.current : diaFilterBtnRef.current;
-    if (!btn) return null;
-    const rect = btn.getBoundingClientRect();
-    const vw = window.innerWidth || document.documentElement.clientWidth;
-    const vh = window.innerHeight || document.documentElement.clientHeight;
-    const margin = 10;
-    const width = Math.min(kind === 'id' ? 236 : 210, vw - margin * 2);
-    const left = Math.max(margin, Math.min(rect.left, vw - width - margin));
-    const maxTop = Math.max(margin, vh - 270);
-    const top = Math.min(rect.bottom + 6, maxTop);
-    return { top, left, width };
-  };
-
-  const toggleHeaderFilter = (kind: 'id' | 'dia') => {
-    if (openHeaderFilter === kind) {
-      setOpenHeaderFilter(null);
-      return;
-    }
-    const pos = computeHeaderFilterPosition(kind);
-    if (pos) {
-      setHeaderFilterPos(pos);
-      setOpenHeaderFilter(kind);
-    }
-  };
-
-  useEffect(() => {
-    if (!openHeaderFilter) return;
-
-    const updatePos = () => {
-      const pos = computeHeaderFilterPosition(openHeaderFilter);
-      if (pos) setHeaderFilterPos(pos);
-    };
-
-    if (openHeaderFilter === 'id') {
-      window.requestAnimationFrame(() => {
-        idSearchInputRef.current?.focus();
-      });
-    }
-
-    const handlePointerDown = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (
-        headerFilterPopoverRef.current?.contains(target) ||
-        idFilterBtnRef.current?.contains(target) ||
-        diaFilterBtnRef.current?.contains(target)
-      ) {
-        return;
-      }
-      setOpenHeaderFilter(null);
-    };
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setOpenHeaderFilter(null);
-      }
-    };
-
-    const handleScroll = (e: Event) => {
-      const target = e.target as Node | null;
-      if (target && headerFilterPopoverRef.current?.contains(target)) {
-        return;
-      }
-      setOpenHeaderFilter(null);
-    };
-
-    document.addEventListener('pointerdown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', updatePos);
-    window.addEventListener('scroll', handleScroll, true);
-
-    return () => {
-      document.removeEventListener('pointerdown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', updatePos);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [openHeaderFilter]);
-
   // Memoizza il piano operativo ed evita ricalcoli superflui a ogni click su checkbox o tab
   const operationalPlan = useMemo(() => {
     if (!has || !result) return { cuts: [], rows: [] };
@@ -275,80 +198,62 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     [completedOperationKeys]
   );
 
-  const resultDiameters = useMemo(() => {
-    if (!has || !result) return [];
-    const set = new Set<number>(operationalPlan.rows.map(r => r.diameter));
-    return Array.from(set).sort((a, b) => a - b);
-  }, [has, result, operationalPlan.rows]);
-
-  const resultDiameterCounts = useMemo(() => {
-    const map = new Map<number, number>();
+  const planDiaOptions = useMemo<HeaderCheckboxFilterOption[]>(() => {
+    const counts = new Map<number, number>();
     for (const r of operationalPlan.rows) {
-      map.set(r.diameter, (map.get(r.diameter) || 0) + 1);
+      counts.set(r.diameter, (counts.get(r.diameter) || 0) + 1);
     }
-    return map;
-  }, [operationalPlan.rows]);
+    for (const d of planSelectedDias) {
+      if (!counts.has(d)) counts.set(d, 0);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([dia, count]) => ({
+        value: dia,
+        label: `Ø ${dia} mm`,
+        count,
+      }));
+  }, [operationalPlan.rows, planSelectedDias]);
 
-  const availableBarIds = useMemo(() => {
-    const set = new Set<number>();
+  const planIdOptions = useMemo<HeaderCheckboxFilterOption[]>(() => {
+    const allowedDias = planSelectedDias.length > 0 ? new Set(planSelectedDias) : null;
+    const counts = new Map<number, number>();
     for (const r of operationalPlan.rows) {
-      if (resultDiaFilter !== 'all' && r.diameter !== resultDiaFilter) continue;
-      set.add(r.barId);
+      if (allowedDias && !allowedDias.has(r.diameter)) continue;
+      counts.set(r.barId, (counts.get(r.barId) || 0) + 1);
     }
-    return Array.from(set).sort((a, b) => a - b);
-  }, [operationalPlan.rows, resultDiaFilter]);
+    for (const id of planSelectedIds) {
+      if (!counts.has(id)) counts.set(id, 0);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([id, count]) => ({
+        value: id,
+        label: `ID ${id}`,
+        count,
+      }));
+  }, [operationalPlan.rows, planSelectedDias, planSelectedIds]);
 
-  const maxBarId = useMemo(() => {
-    if (operationalPlan.rows.length === 0) return 0;
-    return operationalPlan.rows.reduce((max, r) => (r.barId > max ? r.barId : max), 0);
-  }, [operationalPlan.rows]);
+  const isPlanFiltered = planSelectedDias.length > 0 || planSelectedIds.length > 0;
 
-  useEffect(() => {
-    if (!idSearch) return;
-    const parsed = Number(idSearch);
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > maxBarId) {
-      setIdSearch('');
-    }
-  }, [maxBarId, idSearch]);
-
-  const handleIdSearchChange = (raw: string) => {
-    const trimmed = raw.trim();
-    if (trimmed === '') {
-      setIdSearch('');
-      return;
-    }
-    if (!/^\d+$/.test(trimmed)) {
-      onToast?.(
-        maxBarId > 0
-          ? `Inserisci solo numeri interi da 1 a ${maxBarId}`
-          : 'Inserisci solo numeri interi'
-      );
-      return;
-    }
-    const num = parseInt(trimmed, 10);
-    if (!Number.isInteger(num) || num < 1 || (maxBarId > 0 && num > maxBarId)) {
-      onToast?.(`Inserisci un ID intero compreso tra 1 e ${maxBarId}`);
-      return;
-    }
-    setIdSearch(String(num));
-  };
-
-  // Filtro attivo sui risultati (diametro + ID barra)
+  // Filtro attivo sui risultati del Piano Operativo (diametri + ID barre, selezione multipla)
   const filteredOperationsWithIndex = useMemo(() => {
-    const queryNum = idSearch.trim() ? Number(idSearch.trim()) : null;
+    const allowedDias = planSelectedDias.length > 0 ? new Set(planSelectedDias) : null;
+    const allowedIds = planSelectedIds.length > 0 ? new Set(planSelectedIds) : null;
     return operationalPlan.rows
       .map((op, idx) => ({ op, idx, key: getOperationKey(op, idx) }))
       .filter(({ op }) => {
-        if (resultDiaFilter !== 'all' && op.diameter !== resultDiaFilter) return false;
-        if (queryNum !== null && op.barId !== queryNum) return false;
+        if (allowedDias && !allowedDias.has(op.diameter)) return false;
+        if (allowedIds && !allowedIds.has(op.barId)) return false;
         return true;
       });
-  }, [operationalPlan.rows, resultDiaFilter, idSearch]);
+  }, [operationalPlan.rows, planSelectedDias, planSelectedIds]);
 
   const filteredCuts = useMemo(() => {
-    if (resultDiaFilter === 'all') return operationalPlan.cuts;
-    return operationalPlan.cuts.filter(c => c.diameter === resultDiaFilter);
-  }, [operationalPlan.cuts, resultDiaFilter]);
+    if (planSelectedDias.length === 0) return operationalPlan.cuts;
+    const allowedDias = new Set(planSelectedDias);
+    return operationalPlan.cuts.filter(c => allowedDias.has(c.diameter));
+  }, [operationalPlan.cuts, planSelectedDias]);
 
   const stockOptions = useMemo<SelectedStockItem[]>(() => {
     if (!has || !result) return [];
@@ -363,6 +268,83 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       .sort((a, b) => a.diameter - b.diameter || b.length - a.length);
   }, [has, result]);
 
+  const usedBarsDiaOptions = useMemo<HeaderCheckboxFilterOption[]>(() => {
+    if (!has || !result) return [];
+    const counts = new Map<number, number>();
+    for (const x of result.usedByLength) {
+      counts.set(x.diameter, (counts.get(x.diameter) || 0) + 1);
+    }
+    for (const d of usedBarsSelectedDias) {
+      if (!counts.has(d)) counts.set(d, 0);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([dia, count]) => ({
+        value: dia,
+        label: `Ø ${dia} mm`,
+        count,
+      }));
+  }, [has, result, usedBarsSelectedDias]);
+
+  const filteredUsedByLength = useMemo(() => {
+    if (!has || !result) return [];
+    const allowed = usedBarsSelectedDias.length > 0 ? new Set(usedBarsSelectedDias) : null;
+    return [...result.usedByLength]
+      .filter(x => !allowed || allowed.has(x.diameter))
+      .sort(
+        (a, b) =>
+          Number(b.diameter) - Number(a.diameter) ||
+          Number(b.length) - Number(a.length)
+      );
+  }, [has, result, usedBarsSelectedDias]);
+
+  const unmetDiaOptions = useMemo<HeaderCheckboxFilterOption[]>(() => {
+    if (!has || !result) return [];
+    const counts = new Map<number, number>();
+    for (const x of result.unmet) {
+      counts.set(x.diameter, (counts.get(x.diameter) || 0) + 1);
+    }
+    for (const d of unmetSelectedDias) {
+      if (!counts.has(d)) counts.set(d, 0);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([dia, count]) => ({
+        value: dia,
+        label: `Ø ${dia} mm`,
+        count,
+      }));
+  }, [has, result, unmetSelectedDias]);
+
+  const filteredUnmet = useMemo(() => {
+    if (!has || !result) return [];
+    const allowed = unmetSelectedDias.length > 0 ? new Set(unmetSelectedDias) : null;
+    return result.unmet.filter(x => !allowed || allowed.has(x.diameter));
+  }, [has, result, unmetSelectedDias]);
+
+  const scrapsDiaOptions = useMemo<HeaderCheckboxFilterOption[]>(() => {
+    const counts = new Map<number, number>();
+    for (const x of stockOptions) {
+      counts.set(x.diameter, (counts.get(x.diameter) || 0) + 1);
+    }
+    for (const d of scrapsSelectedDias) {
+      if (!counts.has(d)) counts.set(d, 0);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([dia, count]) => ({
+        value: dia,
+        label: `Ø ${dia} mm`,
+        count,
+      }));
+  }, [stockOptions, scrapsSelectedDias]);
+
+  const filteredStockOptions = useMemo(() => {
+    if (scrapsSelectedDias.length === 0) return stockOptions;
+    const allowed = new Set(scrapsSelectedDias);
+    return stockOptions.filter(x => allowed.has(x.diameter));
+  }, [stockOptions, scrapsSelectedDias]);
+
   const totals = useMemo(() => {
     if (!has || !result) {
       return {
@@ -370,6 +352,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
         diaList: '',
         totalUsedBarsPieces: 0,
         totalUsedBarsMeters: 0,
+        totalUsedBarsWeight: 0,
         totalUnmetPieces: 0,
         totalUnmetMeters: 0,
         totalUnmetWeight: 0,
@@ -380,7 +363,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     }
 
     const usedWeight = (result.usedByLength || []).reduce(
-      (sum, x) => sum + (Number(x.weight) || 0),
+      (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter, steelSpecificWeight),
       0
     );
     const diaList = (
@@ -388,29 +371,34 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       Array.from(new Set((result.initialDemand || []).map(x => x.diameter)))
     ).join(', ');
 
-    const totalUsedBarsPieces = result.usedByLength.reduce((sum, x) => sum + x.qty, 0);
-    const totalUsedBarsMeters = result.usedByLength.reduce(
+    const totalUsedBarsPieces = filteredUsedByLength.reduce((sum, x) => sum + x.qty, 0);
+    const totalUsedBarsMeters = filteredUsedByLength.reduce(
       (sum, x) => sum + x.qty * (x.length / 100),
       0
     );
+    const totalUsedBarsWeight = filteredUsedByLength.reduce(
+      (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter, steelSpecificWeight),
+      0
+    );
 
-    const totalUnmetPieces = result.unmet.reduce((sum, x) => sum + x.remaining, 0);
-    const totalUnmetMeters = result.unmet.reduce(
+    const totalUnmetPieces = filteredUnmet.reduce((sum, x) => sum + x.remaining, 0);
+    const totalUnmetMeters = filteredUnmet.reduce(
       (sum, x) => sum + x.remaining * (x.length / 100),
       0
     );
-    const totalUnmetWeight = result.unmet.reduce(
-      (sum, x) => sum + x.remaining * (x.length / 100) * unitWeight(x.diameter),
+    const totalUnmetWeight = filteredUnmet.reduce(
+      (sum, x) =>
+        sum + x.remaining * (x.length / 100) * unitWeight(x.diameter, steelSpecificWeight),
       0
     );
 
-    const totalScrapPieces = stockOptions.reduce((sum, x) => sum + x.qty, 0);
-    const totalScrapMeters = stockOptions.reduce(
+    const totalScrapPieces = filteredStockOptions.reduce((sum, x) => sum + x.qty, 0);
+    const totalScrapMeters = filteredStockOptions.reduce(
       (sum, x) => sum + x.qty * (x.length / 100),
       0
     );
-    const totalScrapWeight = stockOptions.reduce(
-      (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter),
+    const totalScrapWeight = filteredStockOptions.reduce(
+      (sum, x) => sum + x.qty * (x.length / 100) * unitWeight(x.diameter, steelSpecificWeight),
       0
     );
 
@@ -419,6 +407,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       diaList,
       totalUsedBarsPieces,
       totalUsedBarsMeters,
+      totalUsedBarsWeight,
       totalUnmetPieces,
       totalUnmetMeters,
       totalUnmetWeight,
@@ -426,12 +415,67 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
       totalScrapMeters,
       totalScrapWeight,
     };
-  }, [has, result, stockOptions]);
+  }, [has, result, filteredUsedByLength, filteredUnmet, filteredStockOptions, steelSpecificWeight]);
 
-  const getItemKey = (idx: number) => `scrap_${idx}`;
+  const planTotals = useMemo(() => {
+    if (!has || !result) {
+      return {
+        usedBars: 0,
+        usedMeters: 0,
+        scrapMeters: 0,
+        cutTotals: [] as number[],
+        usedWeight: 0,
+      };
+    }
+    if (!isPlanFiltered) {
+      return {
+        usedBars: result.usedBars,
+        usedMeters: result.usedMeters,
+        scrapMeters: result.scrapMeters,
+        cutTotals: filteredCuts.map(d => d.fulfilled),
+        usedWeight: totals.usedWeight,
+      };
+    }
+    const seenIds = new Set<number>();
+    let usedBars = 0;
+    let usedMeters = 0;
+    let scrapMeters = 0;
+    let usedWeight = 0;
+    const cutTotals = new Array<number>(filteredCuts.length).fill(0);
 
-  const handleToggleStockItem = (idx: number) => {
-    const key = getItemKey(idx);
+    for (const { op } of filteredOperationsWithIndex) {
+      if (!seenIds.has(op.barId)) {
+        seenIds.add(op.barId);
+        usedBars += op.barCount;
+      }
+      usedMeters += op.barCount * ((op.barUnits - op.recoveryUnits) / 100);
+      scrapMeters += op.barCount * (op.scrapUnits / 100);
+      const allocatedCm =
+        op.cutLength * op.cutCount + (op.recoveryUnits === 0 ? op.scrapUnits : 0);
+      usedWeight +=
+        (allocatedCm / 100) * unitWeight(op.diameter, steelSpecificWeight) * op.barCount;
+      filteredCuts.forEach((d, cidx) => {
+        if (op.cutKey === resultKey(d.diameter, d.length)) {
+          cutTotals[cidx] += op.barCount * op.cutCount;
+        }
+      });
+    }
+
+    return { usedBars, usedMeters, scrapMeters, cutTotals, usedWeight };
+  }, [
+    has,
+    result,
+    isPlanFiltered,
+    filteredOperationsWithIndex,
+    filteredCuts,
+    totals.usedWeight,
+    steelSpecificWeight,
+  ]);
+
+  const getItemKey = (item: SelectedStockItem) => `scrap_${item.sourceIndex}`;
+
+  const handleToggleStockItem = (item: SelectedStockItem) => {
+    const key = getItemKey(item);
     setSelectedStockKeys(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -440,20 +484,24 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
     });
   };
 
-  const handleToggleAllStock = (allKeys: string[], allChecked: boolean) => {
-    if (allChecked) {
-      setSelectedStockKeys(new Set());
-    } else {
-      setSelectedStockKeys(new Set(allKeys));
-    }
+  const handleToggleAllStock = (visibleKeys: string[], allChecked: boolean) => {
+    setSelectedStockKeys(prev => {
+      const next = new Set(prev);
+      if (allChecked) {
+        visibleKeys.forEach(k => next.delete(k));
+      } else {
+        visibleKeys.forEach(k => next.add(k));
+      }
+      return next;
+    });
   };
 
   // Pre-selezione intelligente degli sfridi recuperabili sopra soglia (cm)
   const handleSelectScrapsAbove = (minCm: number) => {
     const matchingKeys = new Set<string>();
-    stockOptions.forEach((item, idx) => {
+    filteredStockOptions.forEach(item => {
       if (item.length >= minCm) {
-        matchingKeys.add(getItemKey(idx));
+        matchingKeys.add(getItemKey(item));
       }
     });
     setSelectedStockKeys(matchingKeys);
@@ -465,8 +513,8 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   };
 
   const handleTriggerUpdateStock = () => {
-    const selected = stockOptions.filter((_, idx) =>
-      selectedStockKeys.has(getItemKey(idx))
+    const selected = stockOptions.filter(item =>
+      selectedStockKeys.has(getItemKey(item))
     );
     if (selected.length === 0) {
       setAlertModalMessage('Seleziona almeno uno sfrido dalla tabella.');
@@ -476,19 +524,19 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   };
 
   const handleConfirmStockUpdate = () => {
-    const selected = stockOptions.filter((_, idx) =>
-      selectedStockKeys.has(getItemKey(idx))
+    const selected = stockOptions.filter(item =>
+      selectedStockKeys.has(getItemKey(item))
     );
     onUpdateStock(selected);
     setSelectedStockKeys(new Set());
     setConfirmStockModalOpen(false);
   };
 
-  const allStockKeys = stockOptions.map((_, idx) => getItemKey(idx));
+  const visibleStockKeys = filteredStockOptions.map(item => getItemKey(item));
   const stockAllChecked =
-    allStockKeys.length > 0 && allStockKeys.every(k => selectedStockKeys.has(k));
+    visibleStockKeys.length > 0 && visibleStockKeys.every(k => selectedStockKeys.has(k));
   const stockSomeChecked =
-    allStockKeys.some(k => selectedStockKeys.has(k)) && !stockAllChecked;
+    visibleStockKeys.some(k => selectedStockKeys.has(k)) && !stockAllChecked;
 
   const totalOpsCount = operationalPlan.rows.length;
   const completedOpsCount = operationalPlan.rows.filter((op, idx) =>
@@ -520,7 +568,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
   return (
     <section className="page active" id="page-results">
       {/* Intestazione Ottimizza */}
-      <div className="section-head">
+      <div className="section-head results-section-head">
         <div className="section-title-with-info">
           <h2>Ottimizza</h2>
           <InfoTooltip
@@ -561,7 +609,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
 
           <button
             type="button"
-            className="btn ghost icon-only"
+            className="btn ghost icon-only optimization-undo-btn"
             onClick={onUndoOptimize}
             disabled={!canUndoOptimize}
             title={
@@ -571,7 +619,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             }
             aria-label="Annulla ultima ottimizzazione"
           >
-            <OfficeUndoIcon size={18} />
+            <OfficeUndoIcon size={26} />
           </button>
         </div>
       </div>
@@ -739,8 +787,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   title="Esporta o Stampa il Piano di Taglio (PDF, Stampa, PNG, Excel)"
                   aria-label="Esporta o Stampa il Piano di Taglio"
                 >
-                  <OfficeExportPrintIcon size={14} />
-                  <span>Esporta</span>
+                  <OfficeExportPrintIcon size={26} />
                 </button>
               </div>
             </div>
@@ -803,20 +850,27 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
             <div className="panel-body">
               {displayMode === 'visual' ? (
                 <div className="visual-cutting-plan">
-                  {(resultDiaFilter !== 'all' || idSearch.trim() !== '') && (
+                  {isPlanFiltered && (
                     <div className="active-filter-notice" role="status">
                       <span>
                         Filtro attivo:
-                        {idSearch.trim() ? ` ID ${idSearch.trim()}` : ''}
-                        {idSearch.trim() && resultDiaFilter !== 'all' ? ' ·' : ''}
-                        {resultDiaFilter !== 'all' ? ` Ø ${resultDiaFilter} mm` : ''}
+                        {planSelectedIds.length > 0
+                          ? ` ID ${[...planSelectedIds].sort((a, b) => a - b).join(', ')}`
+                          : ''}
+                        {planSelectedIds.length > 0 && planSelectedDias.length > 0 ? ' ·' : ''}
+                        {planSelectedDias.length > 0
+                          ? ` ${[...planSelectedDias]
+                              .sort((a, b) => a - b)
+                              .map(d => `Ø ${d}`)
+                              .join(', ')} mm`
+                          : ''}
                       </span>
                       <button
                         type="button"
                         className="link-action-btn"
                         onClick={() => {
-                          setIdSearch('');
-                          setResultDiaFilter('all');
+                          setPlanSelectedIds([]);
+                          setPlanSelectedDias([]);
                         }}
                       >
                         Rimuovi filtri
@@ -857,29 +911,22 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       <tr>
                         <th className="th-filterable">
                           {operationalPlan.rows.length > 0 ? (
-                            <button
-                              ref={idFilterBtnRef}
-                              type="button"
-                              className={`th-filter-btn ${
-                                idSearch.trim() ? 'is-filtered' : ''
-                              } ${openHeaderFilter === 'id' ? 'is-open' : ''}`}
-                              onClick={() => toggleHeaderFilter('id')}
-                              aria-expanded={openHeaderFilter === 'id'}
-                              aria-haspopup="dialog"
-                              title={
-                                idSearch.trim()
-                                  ? `Filtro ID attivo: ${idSearch.trim()}`
-                                  : 'Filtra per ID'
+                            <HeaderCheckboxFilter
+                              line1="ID"
+                              line2="n"
+                              popoverTitle="Filtra per ID"
+                              options={planIdOptions}
+                              selectedValues={planSelectedIds}
+                              onChangeSelected={setPlanSelectedIds}
+                              formatActiveLine2={ids =>
+                                ids.length === 1 ? `#${ids[0]}` : `${ids.length} ID`
                               }
-                            >
-                              <span className="th-filter-labels">
-                                <span className="th-line1">ID</span>
-                                <span className="th-line2">n</span>
-                              </span>
-                              <span className="th-filter-arrow" aria-hidden="true">
-                                ▾
-                              </span>
-                            </button>
+                              formatActiveTitle={ids => `Filtro ID attivo: ${ids.join(', ')}`}
+                              emptyTitle="Filtra per uno o più ID"
+                              ariaLabel="Filtra per ID"
+                              unitSingular="ID"
+                              unitPlural="ID"
+                            />
                           ) : (
                             <>
                               <span className="th-line1">ID</span>
@@ -889,29 +936,24 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                         </th>
                         <th className="th-filterable">
                           {operationalPlan.rows.length > 0 ? (
-                            <button
-                              ref={diaFilterBtnRef}
-                              type="button"
-                              className={`th-filter-btn ${
-                                resultDiaFilter !== 'all' ? 'is-filtered' : ''
-                              } ${openHeaderFilter === 'dia' ? 'is-open' : ''}`}
-                              onClick={() => toggleHeaderFilter('dia')}
-                              aria-expanded={openHeaderFilter === 'dia'}
-                              aria-haspopup="dialog"
-                              title={
-                                resultDiaFilter !== 'all'
-                                  ? `Filtro diametro attivo: Ø ${resultDiaFilter} mm`
-                                  : 'Filtra per Diametro'
+                            <HeaderCheckboxFilter
+                              line1="Ø"
+                              line2="mm"
+                              popoverTitle="Filtra per Diametro"
+                              options={planDiaOptions}
+                              selectedValues={planSelectedDias}
+                              onChangeSelected={setPlanSelectedDias}
+                              formatActiveLine2={dias =>
+                                dias.length === 1 ? `${dias[0]} mm` : `${dias.length} Ø`
                               }
-                            >
-                              <span className="th-filter-labels">
-                                <span className="th-line1">Ø</span>
-                                <span className="th-line2">mm</span>
-                              </span>
-                              <span className="th-filter-arrow" aria-hidden="true">
-                                ▾
-                              </span>
-                            </button>
+                              formatActiveTitle={dias =>
+                                `Filtro diametri attivo: ${dias.map(d => `Ø ${d}`).join(', ')} mm`
+                              }
+                              emptyTitle="Filtra per uno o più diametri"
+                              ariaLabel="Filtra per Diametro"
+                              unitSingular="diametro"
+                              unitPlural="diametri"
+                            />
                           ) : (
                             <>
                               <span className="th-line1">Ø</span>
@@ -960,7 +1002,9 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                             op.cutLength * op.cutCount +
                             (op.recoveryUnits === 0 ? op.scrapUnits : 0);
                           const allocatedWeight =
-                            (allocatedCm / 100) * unitWeight(op.diameter) * op.barCount;
+                            (allocatedCm / 100) *
+                            unitWeight(op.diameter, steelSpecificWeight) *
+                            op.barCount;
                           return (
                             <tr key={key}>
                               <td>
@@ -1001,22 +1045,20 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           );
                         })
                       )}
-                      {resultDiaFilter === 'all' &&
-                        !idSearch.trim() &&
-                        operationalPlan.rows.length > 0 && (
-                          <tr className="total-row">
-                            <td />
-                            <td>Totale</td>
-                            <td>{intFmt(result.usedBars)}</td>
-                            <td>{fmt(result.usedMeters)}</td>
-                            <td>—</td>
-                            <td>{fmt(result.scrapMeters)}</td>
-                            {filteredCuts.map((d, cidx) => (
-                              <td key={cidx}>{intFmt(d.fulfilled)}</td>
-                            ))}
-                            <td>{fmt(totals.usedWeight)}</td>
-                          </tr>
-                        )}
+                      {filteredOperationsWithIndex.length > 0 && (
+                        <tr className="total-row">
+                          <td />
+                          <td>Totale</td>
+                          <td>{intFmt(planTotals.usedBars)}</td>
+                          <td>{fmt(planTotals.usedMeters)}</td>
+                          <td>—</td>
+                          <td>{fmt(planTotals.scrapMeters)}</td>
+                          {filteredCuts.map((_, cidx) => (
+                            <td key={cidx}>{intFmt(planTotals.cutTotals[cidx] ?? 0)}</td>
+                          ))}
+                          <td>{fmt(planTotals.usedWeight)}</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1039,9 +1081,32 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <table className="data-table result-table">
                     <thead>
                       <tr>
-                        <th>
-                          <span className="th-line1">Ø</span>
-                          <span className="th-line2">mm</span>
+                        <th className={result.usedByLength.length > 0 ? 'th-filterable' : undefined}>
+                          {result.usedByLength.length > 0 ? (
+                            <HeaderCheckboxFilter
+                              line1="Ø"
+                              line2="mm"
+                              popoverTitle="Filtra per Diametro"
+                              options={usedBarsDiaOptions}
+                              selectedValues={usedBarsSelectedDias}
+                              onChangeSelected={setUsedBarsSelectedDias}
+                              formatActiveLine2={dias =>
+                                dias.length === 1 ? `${dias[0]} mm` : `${dias.length} Ø`
+                              }
+                              formatActiveTitle={dias =>
+                                `Filtro diametri attivo: ${dias.map(d => `Ø ${d}`).join(', ')} mm`
+                              }
+                              emptyTitle="Filtra Barre utilizzate per uno o più diametri"
+                              ariaLabel="Filtra Barre utilizzate per Diametro"
+                              unitSingular="diametro"
+                              unitPlural="diametri"
+                            />
+                          ) : (
+                            <>
+                              <span className="th-line1">Ø</span>
+                              <span className="th-line2">mm</span>
+                            </>
+                          )}
                         </th>
                         <th>
                           <span className="th-line1">Nr.</span>
@@ -1058,34 +1123,38 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {result.usedByLength.length === 0 ? (
+                      {filteredUsedByLength.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="empty-state-cell">
-                            Nessuna barra utilizzata.
+                            {result.usedByLength.length === 0
+                              ? 'Nessuna barra utilizzata.'
+                              : 'Nessuna barra corrisponde ai diametri selezionati.'}
                           </td>
                         </tr>
                       ) : (
-                        [...result.usedByLength]
-                          .sort(
-                            (a, b) =>
-                              Number(b.diameter) - Number(a.diameter) ||
-                              Number(b.length) - Number(a.length)
-                          )
-                          .map((x, idx) => (
-                            <tr key={idx}>
-                              <td>{intFmt(x.diameter)}</td>
-                              <td>{intFmt(x.qty)}</td>
-                              <td>{fmt(x.length / 100)}</td>
-                              <td>{fmt(x.weight)}</td>
-                            </tr>
-                          ))
+                        filteredUsedByLength.map((x, idx) => (
+                          <tr key={`${x.diameter}_${x.length}_${idx}`}>
+                            <td>{intFmt(x.diameter)}</td>
+                            <td>{intFmt(x.qty)}</td>
+                            <td>{fmt(x.length / 100)}</td>
+                            <td>
+                              {fmt(
+                                x.qty *
+                                  (x.length / 100) *
+                                  unitWeight(x.diameter, steelSpecificWeight)
+                              )}
+                            </td>
+                          </tr>
+                        ))
                       )}
-                      <tr className="total-row">
-                        <td>Totale</td>
-                        <td>{intFmt(totals.totalUsedBarsPieces)}</td>
-                        <td>{fmt(totals.totalUsedBarsMeters)}</td>
-                        <td>{fmt(totals.usedWeight)}</td>
-                      </tr>
+                      {filteredUsedByLength.length > 0 && (
+                        <tr className="total-row">
+                          <td>Totale</td>
+                          <td>{intFmt(totals.totalUsedBarsPieces)}</td>
+                          <td>{fmt(totals.totalUsedBarsMeters)}</td>
+                          <td>{fmt(totals.totalUsedBarsWeight)}</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -1105,9 +1174,32 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                   <table className="data-table result-table">
                     <thead>
                       <tr>
-                        <th>
-                          <span className="th-line1">Ø</span>
-                          <span className="th-line2">mm</span>
+                        <th className={result.unmet.length > 0 ? 'th-filterable' : undefined}>
+                          {result.unmet.length > 0 ? (
+                            <HeaderCheckboxFilter
+                              line1="Ø"
+                              line2="mm"
+                              popoverTitle="Filtra per Diametro"
+                              options={unmetDiaOptions}
+                              selectedValues={unmetSelectedDias}
+                              onChangeSelected={setUnmetSelectedDias}
+                              formatActiveLine2={dias =>
+                                dias.length === 1 ? `${dias[0]} mm` : `${dias.length} Ø`
+                              }
+                              formatActiveTitle={dias =>
+                                `Filtro diametri attivo: ${dias.map(d => `Ø ${d}`).join(', ')} mm`
+                              }
+                              emptyTitle="Filtra Richiesta non evasa per uno o più diametri"
+                              ariaLabel="Filtra Richiesta non evasa per Diametro"
+                              unitSingular="diametro"
+                              unitPlural="diametri"
+                            />
+                          ) : (
+                            <>
+                              <span className="th-line1">Ø</span>
+                              <span className="th-line2">mm</span>
+                            </>
+                          )}
                         </th>
                         <th>
                           <span className="th-line1">Nr.</span>
@@ -1124,27 +1216,31 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {result.unmet.length === 0 ? (
+                      {filteredUnmet.length === 0 ? (
                         <tr>
                           <td colSpan={4} className="empty-state-cell">
-                            Richiesta completamente evasa.
+                            {result.unmet.length === 0
+                              ? 'Richiesta completamente evasa.'
+                              : 'Nessun taglio non evaso per i diametri selezionati.'}
                           </td>
                         </tr>
                       ) : (
-                        result.unmet.map((x, i) => (
-                          <tr key={i}>
+                        filteredUnmet.map((x, i) => (
+                          <tr key={`${x.diameter}_${x.length}_${i}`}>
                             <td>{intFmt(x.diameter)}</td>
                             <td>{intFmt(x.remaining)}</td>
                             <td>{fmt(x.length / 100)}</td>
                             <td>
                               {fmt(
-                                x.remaining * (x.length / 100) * unitWeight(x.diameter)
+                                x.remaining *
+                                  (x.length / 100) *
+                                  unitWeight(x.diameter, steelSpecificWeight)
                               )}
                             </td>
                           </tr>
                         ))
                       )}
-                      {result.unmet.length > 0 && (
+                      {filteredUnmet.length > 0 && (
                         <tr className="total-row">
                           <td>Totale</td>
                           <td>{intFmt(totals.totalUnmetPieces)}</td>
@@ -1196,15 +1292,38 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                               if (el) el.indeterminate = stockSomeChecked;
                             }}
                             onChange={() =>
-                              handleToggleAllStock(allStockKeys, stockAllChecked)
+                              handleToggleAllStock(visibleStockKeys, stockAllChecked)
                             }
-                            disabled={stockOptions.length === 0}
+                            disabled={filteredStockOptions.length === 0}
                             aria-label="Seleziona tutti gli sfridi"
                           />
                         </th>
-                        <th>
-                          <span className="th-line1">Ø</span>
-                          <span className="th-line2">mm</span>
+                        <th className={stockOptions.length > 0 ? 'th-filterable' : undefined}>
+                          {stockOptions.length > 0 ? (
+                            <HeaderCheckboxFilter
+                              line1="Ø"
+                              line2="mm"
+                              popoverTitle="Filtra per Diametro"
+                              options={scrapsDiaOptions}
+                              selectedValues={scrapsSelectedDias}
+                              onChangeSelected={setScrapsSelectedDias}
+                              formatActiveLine2={dias =>
+                                dias.length === 1 ? `${dias[0]} mm` : `${dias.length} Ø`
+                              }
+                              formatActiveTitle={dias =>
+                                `Filtro diametri attivo: ${dias.map(d => `Ø ${d}`).join(', ')} mm`
+                              }
+                              emptyTitle="Filtra Sfridi per uno o più diametri"
+                              ariaLabel="Filtra Sfridi per Diametro"
+                              unitSingular="diametro"
+                              unitPlural="diametri"
+                            />
+                          ) : (
+                            <>
+                              <span className="th-line1">Ø</span>
+                              <span className="th-line2">mm</span>
+                            </>
+                          )}
                         </th>
                         <th>
                           <span className="th-line1">Nr.</span>
@@ -1221,24 +1340,28 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {stockOptions.length === 0 ? (
+                      {filteredStockOptions.length === 0 ? (
                         <tr>
                           <td colSpan={5} className="empty-state-cell">
-                            Nessuno sfrido generato dal piano di taglio.
+                            {stockOptions.length === 0
+                              ? 'Nessuno sfrido generato dal piano di taglio.'
+                              : 'Nessuno sfrido corrisponde ai diametri selezionati.'}
                           </td>
                         </tr>
                       ) : (
-                        stockOptions.map((x, i) => {
-                          const isChecked = selectedStockKeys.has(getItemKey(i));
-                          const w = x.qty * (x.length / 100) * unitWeight(x.diameter);
+                        filteredStockOptions.map(x => {
+                          const itemKey = getItemKey(x);
+                          const isChecked = selectedStockKeys.has(itemKey);
+                          const w =
+                            x.qty * (x.length / 100) * unitWeight(x.diameter, steelSpecificWeight);
                           return (
-                            <tr key={i} className={isChecked ? 'row-selected' : ''}>
+                            <tr key={itemKey} className={isChecked ? 'row-selected' : ''}>
                               <td>
                                 <input
                                   className="table-checkbox"
                                   type="checkbox"
                                   checked={isChecked}
-                                  onChange={() => handleToggleStockItem(i)}
+                                  onChange={() => handleToggleStockItem(x)}
                                   aria-label={`Seleziona sfrido Ø ${intFmt(x.diameter)}, ${intFmt(
                                     x.qty
                                   )} pz da ${fmt(x.length / 100)} m`}
@@ -1252,7 +1375,7 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
                           );
                         })
                       )}
-                      {stockOptions.length > 0 && (
+                      {filteredStockOptions.length > 0 && (
                         <tr className="total-row">
                           <td />
                           <td>Totale</td>
@@ -1336,156 +1459,6 @@ export const ResultsView: React.FC<ResultsViewProps> = ({
               );
             }}
           />
-
-          {/* Popover filtri intestazione tabella Piano Operativo (ID e Diametro) */}
-          {openHeaderFilter && headerFilterPos && (
-            <div
-              ref={headerFilterPopoverRef}
-              className="th-filter-popover"
-              role="dialog"
-              aria-label={
-                openHeaderFilter === 'id' ? 'Filtra per ID barra' : 'Filtra per Diametro'
-              }
-              style={{
-                top: `${headerFilterPos.top}px`,
-                left: `${headerFilterPos.left}px`,
-                width: `${headerFilterPos.width}px`,
-              }}
-            >
-              {openHeaderFilter === 'id' ? (
-                <>
-                  <div className="th-filter-popover-head">
-                    <span className="th-filter-popover-title">Filtra per ID</span>
-                    {idSearch.trim() !== '' && (
-                      <button
-                        type="button"
-                        className="link-action-btn"
-                        onClick={() => {
-                          setIdSearch('');
-                          setOpenHeaderFilter(null);
-                        }}
-                      >
-                        Tutti
-                      </button>
-                    )}
-                  </div>
-                  <form
-                    className="th-filter-id-form"
-                    onSubmit={e => {
-                      e.preventDefault();
-                      setOpenHeaderFilter(null);
-                    }}
-                  >
-                    <div className="id-search-wrap">
-                      <SearchIcon size={14} className="id-search-icon" />
-                      <input
-                        ref={idSearchInputRef}
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        enterKeyHint="done"
-                        autoComplete="off"
-                        className="id-search-input"
-                        value={idSearch}
-                        onChange={e => handleIdSearchChange(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            setOpenHeaderFilter(null);
-                          }
-                        }}
-                        placeholder={maxBarId > 0 ? `Cerca ID (1-${maxBarId})` : 'Cerca ID'}
-                        aria-label={
-                          maxBarId > 0
-                            ? `Cerca per ID barra da 1 a ${maxBarId}`
-                            : 'Cerca per ID barra'
-                        }
-                      />
-                      {idSearch.length > 0 && (
-                        <button
-                          type="button"
-                          className="id-search-clear-btn"
-                          onClick={() => setIdSearch('')}
-                          title="Rimuovi filtro ID"
-                          aria-label="Rimuovi filtro ID"
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  </form>
-                  {availableBarIds.length > 0 && (
-                    <div className="th-filter-id-grid" role="listbox" aria-label="Elenco ID">
-                      <button
-                        type="button"
-                        className={`th-filter-id-chip ${idSearch.trim() === '' ? 'is-selected' : ''}`}
-                        onClick={() => {
-                          setIdSearch('');
-                          setOpenHeaderFilter(null);
-                        }}
-                      >
-                        Tutti
-                      </button>
-                      {availableBarIds.map(id => {
-                        const active = idSearch.trim() === String(id);
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`th-filter-id-chip ${active ? 'is-selected' : ''}`}
-                            onClick={() => {
-                              setIdSearch(String(id));
-                              setOpenHeaderFilter(null);
-                            }}
-                          >
-                            {id}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="th-filter-popover-head">
-                    <span className="th-filter-popover-title">Filtra per Diametro</span>
-                  </div>
-                  <div className="th-filter-option-list" role="listbox" aria-label="Elenco diametri">
-                    <button
-                      type="button"
-                      className={`th-filter-option ${resultDiaFilter === 'all' ? 'is-selected' : ''}`}
-                      onClick={() => {
-                        setResultDiaFilter('all');
-                        setOpenHeaderFilter(null);
-                      }}
-                    >
-                      <span>Tutti Ø</span>
-                      <span className="th-filter-option-count">{operationalPlan.rows.length}</span>
-                    </button>
-                    {resultDiameters.map(dia => {
-                      const active = resultDiaFilter === dia;
-                      return (
-                        <button
-                          key={dia}
-                          type="button"
-                          className={`th-filter-option ${active ? 'is-selected' : ''}`}
-                          onClick={() => {
-                            setResultDiaFilter(dia);
-                            setOpenHeaderFilter(null);
-                          }}
-                        >
-                          <span>Ø {dia} mm</span>
-                          <span className="th-filter-option-count">
-                            {resultDiameterCounts.get(dia) || 0}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
         </div>
       )}
     </section>

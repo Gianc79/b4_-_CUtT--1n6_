@@ -4,13 +4,14 @@ import {
   inputNumber,
   newId,
   round2,
+  sanitizeSteelSpecificWeight,
   snapFloatingNoiseToInteger,
   validDiameter,
   validMasterRows,
 } from './math';
 import { buildOperationalPlan } from './optimizer';
 import { download, saveWithPicker } from './storage';
-import { buildExportFileName } from './constants';
+import { buildExportFileName, DEFAULT_STEEL_SPECIFIC_WEIGHT } from './constants';
 import { buildCuttingPlanTableXlsx, buildMasterTableXlsx } from './xlsxTableBuilder';
 
 export function parseExcelNumber(value: unknown, field = 'number'): number | null {
@@ -265,7 +266,8 @@ export async function exportMasterXls(
   rowsData: MasterRow[],
   labelName: 'giacenza' | 'richiesta',
   onToast: (msg: string) => void,
-  projectName?: string
+  projectName?: string,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ) {
   try {
     const validRows = validMasterRows(rowsData);
@@ -276,7 +278,7 @@ export async function exportMasterXls(
       return;
     }
 
-    const content = buildMasterTableXlsx(validRows, labelName);
+    const content = buildMasterTableXlsx(validRows, labelName, steelSpecificWeight);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName(labelName, 'xlsx', projectName);
 
@@ -304,10 +306,14 @@ export async function exportMasterXls(
 
 export type TableExportFormat = 'xlsx' | 'json' | 'csv';
 
-const STEEL_SPECIFIC_WEIGHT_KG_M3 = 7850;
-
-function calcMasterRowWeightKg(diameterMm: number, qty: number, lengthCm: number): number {
-  return Math.PI * Math.pow(diameterMm / 2000, 2) * STEEL_SPECIFIC_WEIGHT_KG_M3 * qty * (lengthCm / 100);
+function calcMasterRowWeightKg(
+  diameterMm: number,
+  qty: number,
+  lengthCm: number,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
+): number {
+  const rho = sanitizeSteelSpecificWeight(steelSpecificWeight);
+  return Math.PI * Math.pow(diameterMm / 2000, 2) * rho * qty * (lengthCm / 100);
 }
 
 function escapeCsvCell(value: string | number): string {
@@ -322,7 +328,8 @@ export async function exportMasterJson(
   rowsData: MasterRow[],
   labelName: 'giacenza' | 'richiesta',
   onToast: (msg: string) => void,
-  projectName?: string
+  projectName?: string,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ) {
   try {
     const validRows = validMasterRows(rowsData);
@@ -336,7 +343,9 @@ export async function exportMasterJson(
       const diameterMm = inputNumber(r.diameter)!;
       const qty = inputNumber(r.qty)!;
       const lengthCm = inputNumber(r.length)!;
-      const weightKg = round2(calcMasterRowWeightKg(diameterMm, qty, lengthCm));
+      const weightKg = round2(
+        calcMasterRowWeightKg(diameterMm, qty, lengthCm, steelSpecificWeight)
+      );
 
       return {
         'Diametro [mm]': diameterMm,
@@ -376,7 +385,8 @@ export async function exportMasterCsv(
   rowsData: MasterRow[],
   labelName: 'giacenza' | 'richiesta',
   onToast: (msg: string) => void,
-  projectName?: string
+  projectName?: string,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ) {
   try {
     const validRows = validMasterRows(rowsData);
@@ -394,7 +404,9 @@ export async function exportMasterCsv(
       const diameterMm = inputNumber(r.diameter)!;
       const qty = inputNumber(r.qty)!;
       const lengthCm = inputNumber(r.length)!;
-      const weightKg = round2(calcMasterRowWeightKg(diameterMm, qty, lengthCm));
+      const weightKg = round2(
+        calcMasterRowWeightKg(diameterMm, qty, lengthCm, steelSpecificWeight)
+      );
       const formattedWeight = weightKg.toFixed(2).replace('.', ',');
       return [diameterMm, qty, lengthCm, formattedWeight].map(escapeCsvCell).join(';');
     });
@@ -430,23 +442,25 @@ export async function exportMasterTable(
   labelName: 'giacenza' | 'richiesta',
   format: TableExportFormat,
   onToast: (msg: string) => void,
-  projectName?: string
+  projectName?: string,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ) {
   if (format === 'json') {
-    await exportMasterJson(rowsData, labelName, onToast, projectName);
+    await exportMasterJson(rowsData, labelName, onToast, projectName, steelSpecificWeight);
     return;
   }
   if (format === 'csv') {
-    await exportMasterCsv(rowsData, labelName, onToast, projectName);
+    await exportMasterCsv(rowsData, labelName, onToast, projectName, steelSpecificWeight);
     return;
   }
-  await exportMasterXls(rowsData, labelName, onToast, projectName);
+  await exportMasterXls(rowsData, labelName, onToast, projectName, steelSpecificWeight);
 }
 
 export async function exportPlanXls(
   result: OptimizationResult | null,
   onToast: (msg: string) => void,
-  projectName?: string
+  projectName?: string,
+  steelSpecificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
 ) {
   if (!result) {
     onToast('Nessun piano disponibile da esportare');
@@ -458,7 +472,7 @@ export async function exportPlanXls(
       throw new Error('Il Piano di taglio non contiene operazioni da esportare.');
     }
 
-    const content = buildCuttingPlanTableXlsx(operations, cuts, projectName);
+    const content = buildCuttingPlanTableXlsx(operations, cuts, projectName, steelSpecificWeight);
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     const fileName = buildExportFileName('piano-taglio', 'xlsx', projectName);
 

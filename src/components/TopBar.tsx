@@ -1,6 +1,17 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { ThemeMode } from '../types';
-import { APP_NAME, APP_VERSION_LABEL } from '../utils/constants';
+import {
+  APP_NAME,
+  DEFAULT_STEEL_SPECIFIC_WEIGHT,
+  MAX_PROJECT_NAME_LENGTH,
+  MAX_STEEL_SPECIFIC_WEIGHT,
+  MIN_STEEL_SPECIFIC_WEIGHT,
+} from '../utils/constants';
+import {
+  formatSteelSpecificWeight,
+  intFmt,
+  parseSteelSpecificWeightInput,
+} from '../utils/math';
 import {
   MenuDotsIcon,
   OfficeSaveIcon,
@@ -15,6 +26,7 @@ import {
   SunIcon,
   MoonIcon,
   BuildingIcon,
+  SteelWeightIcon,
 } from './OfficeIcons';
 
 export type TabType = 'stock' | 'demand' | 'results' | 'help' | 'split';
@@ -30,6 +42,8 @@ interface TopBarProps {
   onToggleTheme: () => void;
   projectName: string;
   onChangeProjectName: (name: string) => void;
+  steelSpecificWeight: number;
+  onChangeSteelSpecificWeight: (value: number) => void;
   className?: string;
 }
 
@@ -44,14 +58,35 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   projectName,
   onChangeProjectName,
+  steelSpecificWeight,
+  onChangeSteelSpecificWeight,
   className,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [projectLimitNotice, setProjectLimitNotice] = useState(false);
+  const [densityDraft, setDensityDraft] = useState(() =>
+    formatSteelSpecificWeight(steelSpecificWeight)
+  );
+  const [densityError, setDensityError] = useState(false);
+  const [isEditingDensity, setIsEditingDensity] = useState(false);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!isEditingDensity) {
+      setDensityDraft(formatSteelSpecificWeight(steelSpecificWeight));
+      setDensityError(false);
+    }
+  }, [steelSpecificWeight, isEditingDensity]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      setProjectLimitNotice(false);
+      setIsEditingDensity(false);
+      setDensityDraft(formatSteelSpecificWeight(steelSpecificWeight));
+      setDensityError(false);
+      return;
+    }
     const handlePointerDown = (e: PointerEvent) => {
       if (menuContainerRef.current && !menuContainerRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
@@ -66,7 +101,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [menuOpen]);
+  }, [menuOpen, steelSpecificWeight]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files && e.target.files[0];
@@ -99,6 +134,72 @@ export const TopBar: React.FC<TopBarProps> = ({
     fileInputRef.current?.click();
   };
 
+  const handleProjectInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value.replace(/[\r\n]+/g, ' ');
+    if (raw.length > MAX_PROJECT_NAME_LENGTH) {
+      setProjectLimitNotice(true);
+      onChangeProjectName(raw.slice(0, MAX_PROJECT_NAME_LENGTH));
+      return;
+    }
+    setProjectLimitNotice(raw.length === MAX_PROJECT_NAME_LENGTH);
+    onChangeProjectName(raw);
+  };
+
+  const handleProjectKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (
+      projectName.length >= MAX_PROJECT_NAME_LENGTH &&
+      e.key.length === 1 &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      const target = e.currentTarget;
+      const hasSelection =
+        target.selectionStart !== null &&
+        target.selectionEnd !== null &&
+        target.selectionEnd > target.selectionStart;
+      if (!hasSelection) {
+        setProjectLimitNotice(true);
+      }
+    }
+  };
+
+  const handleDensityChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    if (!/^[\d.,\s]*$/.test(raw)) return;
+    setDensityDraft(raw);
+    const parsed = parseSteelSpecificWeightInput(raw);
+    if (parsed !== null) {
+      setDensityError(false);
+      onChangeSteelSpecificWeight(parsed);
+    } else {
+      setDensityError(raw.trim().length > 0);
+    }
+  };
+
+  const commitDensityDraft = () => {
+    setIsEditingDensity(false);
+    const trimmed = densityDraft.trim();
+    if (!trimmed) {
+      onChangeSteelSpecificWeight(DEFAULT_STEEL_SPECIFIC_WEIGHT);
+      setDensityDraft(formatSteelSpecificWeight(DEFAULT_STEEL_SPECIFIC_WEIGHT));
+      setDensityError(false);
+      return;
+    }
+    const parsed = parseSteelSpecificWeightInput(trimmed);
+    if (parsed !== null) {
+      onChangeSteelSpecificWeight(parsed);
+      setDensityDraft(formatSteelSpecificWeight(parsed));
+      setDensityError(false);
+    } else {
+      setDensityDraft(formatSteelSpecificWeight(steelSpecificWeight));
+      setDensityError(false);
+    }
+  };
+
+  const trimmedProjectName = projectName.trim();
+  const isCustomDensity = steelSpecificWeight !== DEFAULT_STEEL_SPECIFIC_WEIGHT;
+
   return (
     <header className={`topbar ${className || ''}`.trim()}>
       <div className="topbar-inner">
@@ -114,22 +215,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             <h1 className="topbar-title" title={APP_NAME}>
               {APP_NAME}
             </h1>
-            <span
-              className="topbar-subtitle"
-              title={
-                projectName.trim()
-                  ? `${APP_VERSION_LABEL} · Commessa: ${projectName.trim()}`
-                  : APP_VERSION_LABEL
-              }
-            >
-              <span className="topbar-version">{APP_VERSION_LABEL}</span>
-              {projectName.trim() && (
-                <>
-                  <span className="topbar-subtitle-sep" aria-hidden="true">·</span>
-                  <span className="topbar-project-tag">{projectName.trim()}</span>
-                </>
-              )}
-            </span>
+            {trimmedProjectName && (
+              <span
+                className="topbar-subtitle"
+                title={`Commessa: ${trimmedProjectName}`}
+              >
+                <span className="topbar-project-tag">{trimmedProjectName}</span>
+              </span>
+            )}
           </div>
         </div>
 
@@ -189,13 +282,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               aria-label="Menu opzioni e file"
               aria-expanded={menuOpen}
               aria-haspopup="menu"
-              title="File, Commessa e Tema"
+              title="File e Opzioni"
             >
               <MenuDotsIcon size={26} />
             </button>
 
             {menuOpen && (
-              <div className="topbar-dropdown-menu" role="menu" aria-label="Azioni file e impostazioni">
+              <div className="topbar-dropdown-menu" role="menu" aria-label="Azioni file e opzioni">
                 <div className="topbar-menu-section-label">Gestione file dati (.json)</div>
 
                 <button
@@ -245,23 +338,94 @@ export const TopBar: React.FC<TopBarProps> = ({
 
                 <div className="topbar-menu-divider" />
 
+                <div className="topbar-menu-section-label">Opzioni</div>
+
                 <div className="topbar-menu-project-block">
-                  <label htmlFor="topbar-project-input" className="topbar-menu-project-label">
-                    <BuildingIcon size={14} />
-                    <span>Commessa / Cantiere</span>
-                  </label>
+                  <div className="topbar-menu-field-head">
+                    <label htmlFor="topbar-project-input" className="topbar-menu-project-label">
+                      <BuildingIcon size={14} />
+                      <span>Commessa / Cantiere</span>
+                    </label>
+                    <span
+                      className={`topbar-menu-char-counter ${
+                        projectName.length >= MAX_PROJECT_NAME_LENGTH ? 'is-limit' : ''
+                      }`}
+                    >
+                      {projectName.length}/{MAX_PROJECT_NAME_LENGTH}
+                    </span>
+                  </div>
                   <input
                     id="topbar-project-input"
                     type="text"
-                    className="topbar-menu-project-input"
+                    className={`topbar-menu-project-input ${
+                      projectLimitNotice ? 'is-warn' : ''
+                    }`.trim()}
                     value={projectName}
-                    onChange={e => onChangeProjectName(e.target.value)}
+                    onChange={handleProjectInputChange}
+                    onKeyDown={handleProjectKeyDown}
                     placeholder="Es. Edificio B - Solaio P1"
-                    maxLength={80}
+                    maxLength={MAX_PROJECT_NAME_LENGTH}
+                    aria-describedby="topbar-project-hint"
                   />
+                  {projectLimitNotice && (
+                    <span id="topbar-project-hint" className="topbar-menu-field-hint is-warn">
+                      Limite {MAX_PROJECT_NAME_LENGTH} caratteri per visualizzazione su una riga.
+                    </span>
+                  )}
                 </div>
 
-                <div className="topbar-menu-divider" />
+                <div className="topbar-menu-project-block">
+                  <div className="topbar-menu-field-head">
+                    <label htmlFor="topbar-density-input" className="topbar-menu-project-label">
+                      <SteelWeightIcon size={14} />
+                      <span>Peso specifico acciaio</span>
+                    </label>
+                    {isCustomDensity && (
+                      <button
+                        type="button"
+                        className="topbar-menu-reset-link"
+                        onClick={() => {
+                          onChangeSteelSpecificWeight(DEFAULT_STEEL_SPECIFIC_WEIGHT);
+                          setDensityDraft(formatSteelSpecificWeight(DEFAULT_STEEL_SPECIFIC_WEIGHT));
+                          setDensityError(false);
+                        }}
+                      >
+                        Predefinito
+                      </button>
+                    )}
+                  </div>
+                  <div className="topbar-menu-unit-input-wrap">
+                    <input
+                      id="topbar-density-input"
+                      type="text"
+                      inputMode="decimal"
+                      className={`topbar-menu-project-input topbar-menu-unit-input ${
+                        densityError ? 'is-error' : ''
+                      }`.trim()}
+                      value={densityDraft}
+                      onFocus={() => setIsEditingDensity(true)}
+                      onChange={handleDensityChange}
+                      onBlur={commitDensityDraft}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="7.850"
+                      aria-invalid={densityError}
+                      aria-describedby="topbar-density-hint"
+                    />
+                    <span className="topbar-menu-unit-suffix" aria-hidden="true">
+                      kg/m³
+                    </span>
+                  </div>
+                  {densityError && (
+                    <span id="topbar-density-hint" className="topbar-menu-field-hint is-error">
+                      Inserire un valore tra {intFmt(MIN_STEEL_SPECIFIC_WEIGHT)} e{' '}
+                      {intFmt(MAX_STEEL_SPECIFIC_WEIGHT)} kg/m³.
+                    </span>
+                  )}
+                </div>
 
                 <button
                   type="button"

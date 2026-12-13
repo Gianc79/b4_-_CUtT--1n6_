@@ -8,7 +8,7 @@ export const HelpView: React.FC = () => {
         <div>
           <h2>Guida rapida</h2>
           <p>
-            Panoramica operativa di {APP_NAME} ({APP_VERSION_LABEL}).
+            Panoramica operativa di {APP_NAME} · Versione {APP_VERSION_LABEL.replace(/^v\.\s*/i, '')}.
           </p>
         </div>
       </div>
@@ -77,11 +77,13 @@ export const HelpView: React.FC = () => {
         <div className="guide-item">
           <div className="guide-num">5</div>
           <div>
-            <h4>Menu ⋮ (Backup JSON, Commessa, Tema) ed Esportazione</h4>
+            <h4>Menu ⋮ (Backup JSON e Opzioni) ed Esportazione</h4>
             <p>
-              Dal menu <strong>⋮</strong> nella barra superiore accedi a <strong>Salva</strong>,{' '}
-              <strong>Salva con nome</strong>, <strong>Apri file dati (.json)</strong>, al nome{' '}
-              <strong>Commessa / Cantiere</strong> (riportato su PDF, PNG ed Excel) e al cambio{' '}
+              Dal menu <strong>⋮</strong> nella barra superiore accedi alla gestione file dati
+              (<strong>Salva</strong>, <strong>Salva con nome</strong>,{' '}
+              <strong>Apri file dati .json</strong>) e alla sezione <strong>Opzioni</strong> con{' '}
+              <strong>Commessa / Cantiere</strong> (riportato nel sottotitolo e su PDF, PNG ed
+              Excel), <strong>Peso specifico acciaio</strong> (predefinito 7.850 kg/m³) e{' '}
               <strong>Tema Chiaro / Scuro</strong>. Il pulsante <strong>Esci</strong> rimane
               sempre accessibile all&apos;estrema destra per una chiusura immediata.
             </p>

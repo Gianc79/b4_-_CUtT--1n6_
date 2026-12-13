@@ -1,7 +1,6 @@
 import { MasterRow, OperationalCut, OperationalRow } from '../types';
-import { fmt, inputNumber, resultKey, round2 } from './math';
-
-const STEEL_SPECIFIC_WEIGHT_KG_M3 = 7850;
+import { fmt, inputNumber, resultKey, round2, sanitizeSteelSpecificWeight } from './math';
+import { DEFAULT_STEEL_SPECIFIC_WEIGHT } from './constants';
 
 interface ZipEntry {
   name: string;
@@ -175,8 +174,10 @@ const HEADERS = [
 export function buildMasterTableXlsx(
   validRows: MasterRow[],
   labelName: 'giacenza' | 'richiesta',
+  steelSpecificWeight = DEFAULT_STEEL_SPECIFIC_WEIGHT,
   exportDate = new Date()
 ): Uint8Array<ArrayBuffer> {
+  const specificWeight = sanitizeSteelSpecificWeight(steelSpecificWeight);
   const sheetName = labelName === 'giacenza' ? 'Giacenza' : 'Richiesta';
   const tableName = `${sheetName}_${formatTableDateStamp(exportDate)}`;
   const lastDataRow = validRows.length + 1;
@@ -373,9 +374,9 @@ export function buildMasterTableXlsx(
     const intSepStyle = isAltRow ? 6 : 3;
     const weightStyle = isAltRow ? 7 : 4;
 
-    const formula = `PI()*(A${excelRow}/2000)^2*${STEEL_SPECIFIC_WEIGHT_KG_M3}*B${excelRow}*(C${excelRow}/100)`;
+    const formula = `PI()*(A${excelRow}/2000)^2*${specificWeight}*B${excelRow}*(C${excelRow}/100)`;
     const cachedWeight =
-      Math.PI * Math.pow(d / 2000, 2) * STEEL_SPECIFIC_WEIGHT_KG_M3 * q * (l / 100);
+      Math.PI * Math.pow(d / 2000, 2) * specificWeight * q * (l / 100);
 
     totalQty += q;
     totalLengthCm += q * l;
@@ -391,9 +392,10 @@ export function buildMasterTableXlsx(
     );
   }
 
-  const totalQtyFormula = `SUM(B2:B${lastDataRow})`;
-  const totalLenFormula = `SUMPRODUCT(B2:B${lastDataRow},C2:C${lastDataRow})`;
-  const totalWeightFormula = `SUM(D2:D${lastDataRow})`;
+  const visibleQtyExpr = `SUBTOTAL(109,OFFSET(B2,ROW(B2:B${lastDataRow})-MIN(ROW(B2:B${lastDataRow})),0))`;
+  const totalQtyFormula = `SUBTOTAL(109,B2:B${lastDataRow})`;
+  const totalLenFormula = `SUMPRODUCT(${visibleQtyExpr},C2:C${lastDataRow})`;
+  const totalWeightFormula = `SUBTOTAL(109,D2:D${lastDataRow})`;
 
   rowsXmlParts.push(
     `<row r="${totalRow}" ht="18" customHeight="1">` +
@@ -486,8 +488,10 @@ export function buildCuttingPlanTableXlsx(
   operations: OperationalRow[],
   cuts: OperationalCut[],
   projectName?: string,
+  steelSpecificWeight = DEFAULT_STEEL_SPECIFIC_WEIGHT,
   exportDate = new Date()
 ): Uint8Array<ArrayBuffer> {
+  const specificWeight = sanitizeSteelSpecificWeight(steelSpecificWeight);
   const rawSheetTitle = projectName?.trim()
     ? `Piano ${projectName.trim()}`
     : 'Piano di taglio';
@@ -732,11 +736,11 @@ export function buildCuttingPlanTableXlsx(
 
     // Formula Peso [kg] basata su Ø (col B), N. barre (col C), Barra (col D) e Recupero (col E)
     // (Barra - Recupero) evita il doppio conteggio degli spezzoni recuperati nelle righe successive
-    const weightFormula = `PI()*(B${excelRow}/2000)^2*${STEEL_SPECIFIC_WEIGHT_KG_M3}*C${excelRow}*(D${excelRow}-E${excelRow})`;
+    const weightFormula = `PI()*(B${excelRow}/2000)^2*${specificWeight}*C${excelRow}*(D${excelRow}-E${excelRow})`;
     const cachedWeight =
       Math.PI *
       Math.pow(op.diameter / 2000, 2) *
-      STEEL_SPECIFIC_WEIGHT_KG_M3 *
+      specificWeight *
       barCountInt *
       (barM - recM);
     totalWeightKg += cachedWeight;
@@ -764,22 +768,23 @@ export function buildCuttingPlanTableXlsx(
     );
   }
 
-  const totalBarsFormula = !hasRecoveryRows ? `SUM(C2:C${lastDataRow})` : null;
-  const totalMetersFormula = `SUMPRODUCT(C2:C${lastDataRow},D2:D${lastDataRow})-SUMPRODUCT(C2:C${lastDataRow},E2:E${lastDataRow})`;
-  const totalScrapFormula = `SUMPRODUCT(C2:C${lastDataRow},F2:F${lastDataRow})`;
-  const totalWeightFormula = `SUM(${lastColLetter}2:${lastColLetter}${lastDataRow})`;
+  const visibleBarsExpr = `SUBTOTAL(109,OFFSET(C2,ROW(C2:C${lastDataRow})-MIN(ROW(C2:C${lastDataRow})),0))`;
+  const totalBarsFormula = !hasRecoveryRows
+    ? `SUBTOTAL(109,C2:C${lastDataRow})`
+    : `SUMPRODUCT(${visibleBarsExpr},1/COUNTIF(A2:A${lastDataRow},A2:A${lastDataRow}))`;
+  const totalMetersFormula = `SUMPRODUCT(${visibleBarsExpr},D2:D${lastDataRow})-SUMPRODUCT(${visibleBarsExpr},E2:E${lastDataRow})`;
+  const totalScrapFormula = `SUMPRODUCT(${visibleBarsExpr},F2:F${lastDataRow})`;
+  const totalWeightFormula = `SUBTOTAL(109,${lastColLetter}2:${lastColLetter}${lastDataRow})`;
 
   const totalCutCellsXml = cuts
     .map((_, cIdx) => {
       const colLetter = colIndexToLetter(6 + cIdx);
-      const cutFormula = `SUMPRODUCT(C2:C${lastDataRow},${colLetter}2:${colLetter}${lastDataRow})`;
+      const cutFormula = `SUMPRODUCT(${visibleBarsExpr},${colLetter}2:${colLetter}${lastDataRow})`;
       return `<c r="${colLetter}${totalRow}" s="10"><f>${cutFormula}</f><v>${cutTotals[cIdx]}</v></c>`;
     })
     .join('');
 
-  const totalBarsCellXml = totalBarsFormula
-    ? `<c r="C${totalRow}" s="10"><f>${totalBarsFormula}</f><v>${totalUsedBars}</v></c>`
-    : `<c r="C${totalRow}" s="10"><v>${totalUsedBars}</v></c>`;
+  const totalBarsCellXml = `<c r="C${totalRow}" s="10"><f>${totalBarsFormula}</f><v>${totalUsedBars}</v></c>`;
 
   rowsXmlParts.push(
     `<row r="${totalRow}" ht="18" customHeight="1">` +
@@ -829,9 +834,7 @@ export function buildCuttingPlanTableXlsx(
         return `<tableColumn id="${id}" name="${escapedName}" totalsRowLabel="Totale"/>`;
       }
       if (idx === 2) {
-        return totalBarsFormula
-          ? `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalBarsFormula}</totalsRowFormula></tableColumn>`
-          : `<tableColumn id="${id}" name="${escapedName}"/>`;
+        return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalBarsFormula}</totalsRowFormula></tableColumn>`;
       }
       if (idx === 3) {
         return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalMetersFormula}</totalsRowFormula></tableColumn>`;
@@ -846,7 +849,7 @@ export function buildCuttingPlanTableXlsx(
         return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${totalWeightFormula}</totalsRowFormula></tableColumn>`;
       }
       const colLetter = colIndexToLetter(idx);
-      const cutFormula = `SUMPRODUCT(C2:C${lastDataRow},${colLetter}2:${colLetter}${lastDataRow})`;
+      const cutFormula = `SUMPRODUCT(${visibleBarsExpr},${colLetter}2:${colLetter}${lastDataRow})`;
       return `<tableColumn id="${id}" name="${escapedName}" totalsRowFunction="custom"><totalsRowFormula>${cutFormula}</totalsRowFormula></tableColumn>`;
     })
     .join('\n    ');

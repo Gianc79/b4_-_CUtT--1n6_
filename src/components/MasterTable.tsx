@@ -40,6 +40,7 @@ interface MasterTableProps {
   onToast: (msg: string) => void;
   selectedDiameters?: number[];
   onSelectDiameters?: (dias: number[]) => void;
+  steelSpecificWeight?: number;
 }
 
 interface DuplicateCandidate {
@@ -86,6 +87,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
   onToast,
   selectedDiameters: propSelectedDiameters,
   onSelectDiameters: propOnSelectDiameters,
+  steelSpecificWeight,
 }) => {
   const [internalSelectedDiameters, setInternalSelectedDiameters] = useState<number[]>([]);
   const selectedDiameters =
@@ -257,7 +259,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
         const m = (q * l) / 100;
         meters += m;
         pieces += q;
-        weight += m * unitWeight(d!);
+        weight += m * unitWeight(d!, steelSpecificWeight);
         validCount++;
       }
     }
@@ -267,7 +269,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
       statsPieces: pieces,
       validRowCount: validCount,
     };
-  }, [effectiveRows]);
+  }, [effectiveRows, steelSpecificWeight]);
 
   // Controllo live di copertura Giacenza -> Richiesta (solo nella scheda Richiesta)
   const stockCoverage = useMemo<CoverageEntry[]>(() => {
@@ -1102,16 +1104,6 @@ export const MasterTable: React.FC<MasterTableProps> = ({
           </div>
         </div>
 
-        {/* Fascia 2 dedicata: Casella filtro diametri + Etichette opzioni selezionate */}
-        <div className="diameter-filter-bar" role="region" aria-label="Filtro diametri">
-          <DiameterFilter
-            rows={rows}
-            selectedDiameters={selectedDiameters}
-            onSelectDiameters={setSelectedDiameters}
-            id={`diameter-filter-${kind}`}
-          />
-        </div>
-
         {/* Barra contestuale di eliminazione su una sola riga (3 pulsanti) */}
         {isSelectionMode && (
           <div className="selection-action-bar" role="region" aria-label="Azioni eliminazione righe">
@@ -1190,9 +1182,14 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                       />
                     </th>
                   )}
-                  <th>
-                    <span className="th-line1">Ø</span>
-                    <span className="th-line2">mm</span>
+                  <th className="th-filterable">
+                    <DiameterFilter
+                      rows={rows}
+                      selectedDiameters={selectedDiameters}
+                      onSelectDiameters={setSelectedDiameters}
+                      id={`diameter-filter-${kind}`}
+                      steelSpecificWeight={steelSpecificWeight}
+                    />
                   </th>
                   <th>
                     <span className="th-line1">Numero</span>
@@ -1221,7 +1218,7 @@ export const MasterTable: React.FC<MasterTableProps> = ({
                     l! > 0 &&
                     l! <= 1200 &&
                     validDiameter(d)
-                      ? ((q! * l!) / 100) * unitWeight(d!)
+                      ? ((q! * l!) / 100) * unitWeight(d!, steelSpecificWeight)
                       : 0;
 
                   const isRowSelected = isSelectionMode && selectedRowIds.has(r.id);

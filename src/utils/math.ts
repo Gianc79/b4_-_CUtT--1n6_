@@ -1,4 +1,9 @@
 import { MasterRow } from '../types';
+import {
+  DEFAULT_STEEL_SPECIFIC_WEIGHT,
+  MAX_STEEL_SPECIFIC_WEIGHT,
+  MIN_STEEL_SPECIFIC_WEIGHT,
+} from './constants';
 
 export function newId(): string {
   return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -53,9 +58,73 @@ export function validDiameter(d: number | null): boolean {
   return d !== null && Number.isInteger(d) && d >= 6 && d <= 40 && d % 2 === 0;
 }
 
-export function unitWeight(dia: number | string | null): number {
+export function parseSteelSpecificWeightInput(raw: string): number | null {
+  let text = String(raw ?? '').trim().replace(/[\s\u00a0\u202f\u2009]/g, '');
+  if (!text) return null;
+  if (!/^\d[\d.,]*$/.test(text)) return null;
+
+  const commaCount = (text.match(/,/g) || []).length;
+  const dotCount = (text.match(/\./g) || []).length;
+
+  if (commaCount > 0 && dotCount > 0) {
+    if (text.lastIndexOf(',') > text.lastIndexOf('.')) {
+      text = text.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      text = text.replace(/,/g, '');
+    }
+  } else if (commaCount > 0) {
+    if (/^\d{1,3}(,\d{3})+$/.test(text)) {
+      text = text.replace(/,/g, '');
+    } else {
+      text = text.replace(/,/g, '.');
+    }
+  } else if (dotCount > 0) {
+    if (/^\d{1,3}(\.\d{3})+$/.test(text)) {
+      text = text.replace(/\./g, '');
+    }
+  }
+
+  const parsed = Number(text);
+  if (
+    !Number.isFinite(parsed) ||
+    parsed < MIN_STEEL_SPECIFIC_WEIGHT ||
+    parsed > MAX_STEEL_SPECIFIC_WEIGHT
+  ) {
+    return null;
+  }
+  return round2(parsed);
+}
+
+export function sanitizeSteelSpecificWeight(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) &&
+      value >= MIN_STEEL_SPECIFIC_WEIGHT &&
+      value <= MAX_STEEL_SPECIFIC_WEIGHT
+      ? round2(value)
+      : DEFAULT_STEEL_SPECIFIC_WEIGHT;
+  }
+  if (typeof value === 'string') {
+    return parseSteelSpecificWeightInput(value) ?? DEFAULT_STEEL_SPECIFIC_WEIGHT;
+  }
+  return DEFAULT_STEEL_SPECIFIC_WEIGHT;
+}
+
+export function formatSteelSpecificWeight(value: number): string {
+  const safe = sanitizeSteelSpecificWeight(value);
+  if (Number.isInteger(safe)) return intFmt(safe);
+  return fmt(safe, 2).replace(/,00$/, '').replace(/(,\d)0$/, '$1');
+}
+
+export function unitWeight(
+  dia: number | string | null,
+  specificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
+): number {
   const d = n(dia);
-  return Number.isFinite(d) && d > 0 ? Math.round(Math.PI * Math.pow(d / 1000 / 2, 2) * 7850 * 1000) / 1000 : 0;
+  const rho =
+    Number.isFinite(specificWeight) && specificWeight > 0
+      ? specificWeight
+      : DEFAULT_STEEL_SPECIFIC_WEIGHT;
+  return Number.isFinite(d) && d > 0 ? Math.PI * Math.pow(d / 2000, 2) * rho : 0;
 }
 
 export function fmt(value: number | string | null | undefined, digits: number = 2): string {
@@ -97,7 +166,10 @@ export function validMasterRows(rows: MasterRow[]): MasterRow[] {
   });
 }
 
-export function masterStats(rows: MasterRow[]): { totalQty: number; totalMeters: number; totalWeight: number } {
+export function masterStats(
+  rows: MasterRow[],
+  specificWeight: number = DEFAULT_STEEL_SPECIFIC_WEIGHT
+): { totalQty: number; totalMeters: number; totalWeight: number } {
   let totalQty = 0;
   let totalMeters = 0;
   let totalWeight = 0;
@@ -107,7 +179,7 @@ export function masterStats(rows: MasterRow[]): { totalQty: number; totalMeters:
     const dia = inputNumber(r.diameter)!;
     totalQty += q;
     totalMeters += (q * len) / 100;
-    totalWeight += (q * len / 100) * unitWeight(dia);
+    totalWeight += (q * len / 100) * unitWeight(dia, specificWeight);
   }
   return { totalQty, totalMeters, totalWeight };
 }

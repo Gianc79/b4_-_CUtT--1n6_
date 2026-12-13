@@ -11,6 +11,11 @@ export const STANDARD_BAR_LENGTHS: readonly number[] = [600, 1200];
 
 export const SCRAP_PRESELECT_THRESHOLDS: readonly number[] = [100, 150, 200];
 
+export const DEFAULT_STEEL_SPECIFIC_WEIGHT = 7850;
+export const MIN_STEEL_SPECIFIC_WEIGHT = 1000;
+export const MAX_STEEL_SPECIFIC_WEIGHT = 25000;
+export const MAX_PROJECT_NAME_LENGTH = 30;
+
 /**
  * Converte il nome commessa opzionale in uno slug sicuro per i nomi file esportati.
  */

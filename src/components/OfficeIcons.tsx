@@ -75,6 +75,22 @@ export const BuildingIcon: React.FC<OfficeIconProps> = ({ size = 16, className }
   </svg>
 );
 
+export const SteelWeightIcon: React.FC<OfficeIconProps> = ({ size = 16, className }) => (
+  <svg {...svgProps(size, className)}>
+    <circle cx="12" cy="6.2" r="2.6" stroke="#2563EB" strokeWidth="1.9" fill="#DBEAFE" />
+    <path
+      d="M6.4 9.5h11.2l1.8 9.2a1.6 1.6 0 0 1-1.57 1.9H6.17A1.6 1.6 0 0 1 4.6 18.7l1.8-9.2z"
+      fill="#2B7CD3"
+    />
+    <path
+      d="M7.6 11.4h8.8l1.2 6.8H6.4l1.2-6.8z"
+      fill="#185ABD"
+      opacity="0.45"
+    />
+    <path d="M9.4 15.2h5.2" stroke="#EFF6FF" strokeWidth="1.6" strokeLinecap="round" />
+  </svg>
+);
+
 export const ClipboardPasteIcon: React.FC<OfficeIconProps> = ({ size = 18, className }) => (
   <svg {...svgProps(size, className)}>
     <rect x="4" y="4" width="13.5" height="17" rx="2.2" fill="#D97706" />

@@ -1,7 +1,17 @@
 import { AppState, MasterRow, ThemeMode } from '../types';
-import { blankMaster, newId, normalizeFieldValue, valNumber } from './math';
+import {
+  blankMaster,
+  newId,
+  normalizeFieldValue,
+  sanitizeSteelSpecificWeight,
+  valNumber,
+} from './math';
 import { normalizeResultRows } from './optimizer';
-import { buildExportFileName } from './constants';
+import {
+  buildExportFileName,
+  DEFAULT_STEEL_SPECIFIC_WEIGHT,
+  MAX_PROJECT_NAME_LENGTH,
+} from './constants';
 
 export const STORE_KEY = 'barreCA.app.v1';
 export const THEME_KEY = 'barreCA.theme.v2';
@@ -64,6 +74,7 @@ function migrateOldState(d: Record<string, unknown>): AppState {
   return {
     schemaVersion: SCHEMA_VERSION,
     projectName: '',
+    steelSpecificWeight: DEFAULT_STEEL_SPECIFIC_WEIGHT,
     stockDetail: stock,
     demandDetail: demand,
     result: null,
@@ -84,7 +95,9 @@ function migrateV2State(d: Record<string, unknown>): AppState {
   const dia = Number((d.result as Record<string, unknown>)?.diameter) || Number(d.diameter);
   return {
     schemaVersion: SCHEMA_VERSION,
-    projectName: typeof d.projectName === 'string' ? d.projectName : '',
+    projectName:
+      typeof d.projectName === 'string' ? d.projectName.slice(0, MAX_PROJECT_NAME_LENGTH) : '',
+    steelSpecificWeight: sanitizeSteelSpecificWeight(d.steelSpecificWeight),
     stockDetail: masterRows(d.stockDetail),
     demandDetail: masterRows(d.demandDetail),
     result: normalizeResultRows(d.result as any, dia),
@@ -104,7 +117,9 @@ export function normalizeNewState(d: any): AppState {
 
   return {
     schemaVersion: SCHEMA_VERSION,
-    projectName: typeof d.projectName === 'string' ? d.projectName.slice(0, 120) : '',
+    projectName:
+      typeof d.projectName === 'string' ? d.projectName.slice(0, MAX_PROJECT_NAME_LENGTH) : '',
+    steelSpecificWeight: sanitizeSteelSpecificWeight(d.steelSpecificWeight),
     stockDetail: rows(d.stockDetail, master),
     demandDetail: rows(d.demandDetail, master),
     result: normalizeResultRows(d.result as any, null),
@@ -118,6 +133,7 @@ export function defaults(): AppState {
   return {
     schemaVersion: SCHEMA_VERSION,
     projectName: '',
+    steelSpecificWeight: DEFAULT_STEEL_SPECIFIC_WEIGHT,
     stockDetail: [blankMaster()],
     demandDetail: [blankMaster()],
     result: null,

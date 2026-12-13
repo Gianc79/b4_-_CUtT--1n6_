@@ -23,10 +23,11 @@ test('validDiameter verifies even diameters between 6 and 40', () => {
   assert.equal(validDiameter(null), false);
 });
 
-test('unitWeight calculates correct B450C kg/m', () => {
-  assert.equal(unitWeight(12), 0.888);
-  assert.equal(unitWeight(14), 1.208);
-  assert.equal(unitWeight(16), 1.578);
+test('unitWeight calculates exact geometric B450C kg/m without 3-decimal rounding', () => {
+  assert.ok(Math.abs(unitWeight(12) - Math.PI * Math.pow(12 / 2000, 2) * 7850) < 1e-12);
+  assert.ok(Math.abs(unitWeight(14) - Math.PI * Math.pow(14 / 2000, 2) * 7850) < 1e-12);
+  assert.ok(Math.abs(unitWeight(16) - Math.PI * Math.pow(16 / 2000, 2) * 7850) < 1e-12);
+  assert.ok(Math.abs(unitWeight(12, 7800) - Math.PI * Math.pow(12 / 2000, 2) * 7800) < 1e-12);
 });
 
 test('formatting functions fmt and intFmt work with Italian locale', () => {

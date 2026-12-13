@@ -61,6 +61,7 @@ export function animateScrollTop(
 
 function isEditableElement(target: EventTarget | null): target is HTMLElement {
   if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('.th-filter-popover, .diameter-popover')) return false;
   if (target instanceof HTMLInputElement) {
     if (target.readOnly || target.disabled) return false;
     const nonTextTypes = new Set([

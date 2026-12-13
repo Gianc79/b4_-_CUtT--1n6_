@@ -111,6 +111,7 @@ export type ThemeMode = 'light' | 'dark';
 export interface AppState {
   schemaVersion: number;
   projectName?: string;
+  steelSpecificWeight?: number;
   stockDetail: MasterRow[];
   demandDetail: MasterRow[];
   result: OptimizationResult | null;

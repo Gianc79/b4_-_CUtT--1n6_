@@ -38,7 +38,7 @@ export const ExportPlanModal: React.FC<ExportPlanModalProps> = ({
         className="in-app-modal export-plan-modal-card"
         onClick={e => e.stopPropagation()}
       >
-        <div className="in-app-modal-head">
+        <div className="in-app-modal-head sort-dialog-head">
           <div className="modal-title-with-icon">
             <OfficeExportPrintIcon size={20} />
             <h3 id="exportPlanModalTitle">Esporta / Stampa Piano</h3>
